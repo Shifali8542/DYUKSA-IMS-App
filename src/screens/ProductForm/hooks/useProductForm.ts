@@ -42,6 +42,17 @@ export function useProductForm(productId?: number, prefillBarcode?: string) {
 
   const [form, setForm] = useState<FormFields>({ ...EMPTY_FORM, barcode: prefillBarcode ?? '' });
   const [errors, setErrors] = useState<FormErrors>({});
+
+  // Covers the case where this screen instance was already mounted (React
+  // Navigation reuses an existing route rather than remounting it), so the
+  // useState initializer above never re-runs — without this, a barcode
+  // passed in from a later scan would silently be ignored.
+  useEffect(() => {
+    if (prefillBarcode && !isEdit) {
+      setForm((prev) => ({ ...prev, barcode: prefillBarcode }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prefillBarcode]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [brands, setBrands] = useState<Brand[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
@@ -164,7 +175,7 @@ export function useProductForm(productId?: number, prefillBarcode?: string) {
     }
   }
 
-  // ── Inline create callbacks ──────────────────────────────────────────────
+  // ── Inline create callbacks 
   async function createCategory(name: string): Promise<{ id: number; name: string } | null> {
     try {
       const created = await CategoryApi.createCategory({ name });
@@ -247,11 +258,11 @@ export function useProductForm(productId?: number, prefillBarcode?: string) {
     ]);
   }
 
-  // ── Validation ───────────────────────────────────────────────────────────
+  // ── Validation 
   function validate(): boolean {
     const e: FormErrors = {};
     if (!form.name.trim()) e.name = 'Product name is required';
-    if (!form.sku.trim()) e.sku = 'SKU is required';
+    // SKU is optional now
     if (!form.category) e.category = 'Category is required';
     if (!form.unit) e.unit = 'Unit is required';
     if (!form.cost_price.trim()) e.cost_price = 'Cost price is required';
@@ -268,7 +279,7 @@ export function useProductForm(productId?: number, prefillBarcode?: string) {
     return Object.keys(e).length === 0;
   }
 
-  // ── Submit ───────────────────────────────────────────────────────────────
+  // ── Submit 
   async function handleSave(): Promise<boolean> {
     if (!validate()) return false;
 
@@ -295,6 +306,8 @@ export function useProductForm(productId?: number, prefillBarcode?: string) {
         preferred_vendor: form.preferred_vendor || undefined,
         is_active: form.is_active,
       };
+
+      console.log('[ProductForm] outgoing payload:', JSON.stringify(payload));
 
       let savedProduct;
       if (isEdit && productId) {

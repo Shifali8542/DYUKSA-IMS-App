@@ -3,8 +3,8 @@ import { tokenStorage } from '../utils/tokenStorage';
 import type {
   LoginResponse, RefreshResponse, DashboardData, Product, ProductCreatePayload, ProductImage, ProductStockResponse, StockAdjustmentPayload, StockAdjustmentResponse, Warehouse, SalesOrder, CreateOrderPayload,
   PurchaseOrder, Invoice, InvoicePayment, InvoiceSettings, Notification, Customer, CustomerCreatePayload, Supplier, Category, Brand, Unit, PaginatedResponse, IMSResponse, User, SalesReturn, PurchaseReturn,
-  DispatchNote, StockMovement, Batch, LowStockItem, InvoiceRow, InvoiceExtractResult, InvoiceImportSummary, SalesReportRow, SalesReportSummary, InventoryReportRow, PurchaseReportRow, PurchaseReportSummary, WarehouseTransfer,
-  ImsDirectoryUser,
+    DispatchNote, StockMovement, Batch, LowStockItem, InvoiceRow, InvoiceExtractResult, InvoiceImportSummary, SalesReportRow, SalesReportSummary, InventoryReportRow, PurchaseReportRow, PurchaseReportSummary, WarehouseTransfer,
+  ImsDirectoryUser, ScanRequest, StartScanResponse, ReviewQueueItem, ResolveReviewPayload,
 } from '../types';
 
 const CENTRAL_URL = process.env.EXPO_PUBLIC_CENTRAL_URL;
@@ -656,8 +656,60 @@ export const UserApi = {
 };
 
 // ═══════════════════════════════════════════════════════════════════════════
-// SALES RETURNS — /api/v1/sales-returns/
+// SCANNING — /api/v1/scanning/ (photo-based barcode/QR/label identification)
+// Confirmed with backend team — see "Scanning API — Frontend Integration Guide"
 // ═══════════════════════════════════════════════════════════════════════════
+export const ScanningApi = {
+  // POST /api/v1/scanning/ — multipart upload, field name "image". Returns only
+  // { scan_id, status: "pending" } — no result yet, must poll getScan().
+  startScan: async (file: { uri: string; name: string; type: string }): Promise<StartScanResponse> => {
+    // fetch is used because axios breaks with RN file URIs (same as ProductImageApi.upload)
+    const form = new FormData();
+    form.append('image', file as any);
+    const token = await tokenStorage.getAccessToken();
+    const wsId = await tokenStorage.getWorkspaceId();
+    const headers: Record<string, string> = {};
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    if (wsId) headers['X-Workspace-ID'] = wsId;
+    const response = await fetch(`${IMS_URL}/api/v1/scanning/`, { method: 'POST', headers, body: form });
+    if (!response.ok) {
+      const errBody = await response.json().catch(() => ({}));
+      throw { response: { status: response.status, data: errBody }, message: errBody?.error?.message || response.statusText };
+    }
+    const data = await response.json();
+    return data.data;
+  },
+
+  // GET /api/v1/scanning/:id/ — poll for the scan result.
+  // Status jumps straight from "pending" to a final value (no "processing" step) —
+  // callers must apply their own timeout (backend has no SLA on worker completion).
+  getScan: async (id: number): Promise<ScanRequest> => {
+    const { data } = await imsClient.get<IMSResponse<ScanRequest>>(`/api/v1/scanning/${id}/`);
+    return data.data;
+  },
+
+  // GET /api/v1/scanning/ — recent scans. NOT paginated: flat array, max 100 rows, newest first.
+  listScans: async (params?: { needs_review?: boolean }): Promise<ScanRequest[]> => {
+    const { data } = await imsClient.get<IMSResponse<ScanRequest[]>>('/api/v1/scanning/', { params });
+    return data.data ?? [];
+  },
+
+  // GET /api/v1/scanning/review/ — unresolved review-queue items.
+  listReviewQueue: async (): Promise<ReviewQueueItem[]> => {
+    const { data } = await imsClient.get<IMSResponse<ReviewQueueItem[]>>('/api/v1/scanning/review/');
+    return data.data ?? [];
+  },
+
+  // POST /api/v1/scanning/review/:id/resolve/ — send exactly ONE of: confirm | product_id | corrected_identifier
+  resolveReview: async (id: number, payload: ResolveReviewPayload): Promise<ReviewQueueItem> => {
+    const { data } = await imsClient.post<IMSResponse<ReviewQueueItem>>(`/api/v1/scanning/review/${id}/resolve/`, payload);
+    return data.data;
+  },
+};
+
+
+// SALES RETURNS — /api/v1/sales-returns/
+
 export const SalesReturnApi = {
   list: async (params?: {
     status?: string; search?: string; page?: number;

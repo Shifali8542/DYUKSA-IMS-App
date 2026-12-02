@@ -27,6 +27,8 @@ export function useScanner() {
     lastScanRef.current = data;
     setTimeout(() => { cooldownRef.current = false; }, 2000);
 
+       console.log('[LiveScan] decoded value:', data);
+
     Vibration.vibrate(100);
     setResult({ status: 'searching', barcode: data });
 
@@ -34,15 +36,18 @@ export function useScanner() {
       const res = await ProductApi.getProducts({ search: data, page_size: 5 });
       const products = res.results ?? [];
       const exact = products.find((p) => p.barcode === data || p.sku === data);
+      console.log('[LiveScan] search results:', products.length, 'exact match:', !!exact);
 
       if (exact) {
         setResult({ status: 'found', barcode: data, product: exact });
       } else if (products.length > 0) {
         setResult({ status: 'found', barcode: data, product: products[0] });
       } else {
+        console.log('[LiveScan] NOT_FOUND — no product in catalogue matches:', data);
         setResult({ status: 'not_found', barcode: data });
       }
     } catch (e: any) {
+      console.log('[LiveScan] error:', e?.message, e?.response?.data);
       setResult({ status: 'error', barcode: data, message: parseBackendError(e) });
     }
   }, []);

@@ -40,7 +40,6 @@ export default function ProductFormScreen({ route, navigation }: Props) {
   const [showVendorPicker, setShowVendorPicker] = useState(false);
   const [vendorSearch, setVendorSearch] = useState('');
   const [step, setStep] = useState(0);
-  const [photoError, setPhotoError] = useState(false);
   const wizard = !isEdit;
   const LAST_STEP = STEP_TITLES.length - 1;
   const show = (n: number) => !wizard || step === n;
@@ -61,7 +60,7 @@ export default function ProductFormScreen({ route, navigation }: Props) {
     const e: Record<string, string> = {};
     if (s === 1) {
       if (!form.name.trim()) e.name = 'Please enter the product name';
-      if (!form.sku.trim()) e.sku = 'Please enter a SKU';
+      // SKU is optional now
     }
     if (s === 2) {
       if (!form.category) e.category = 'Please select a category';
@@ -75,7 +74,6 @@ export default function ProductFormScreen({ route, navigation }: Props) {
   }
 
   function goNext() {
-    if (step === 0 && form.image_uris.length === 0) { setPhotoError(true); return; }
     const e = stepErrors(step);
     if (Object.keys(e).length) { setErrors(e); return; }
     setStep(step + 1);
@@ -92,7 +90,7 @@ export default function ProductFormScreen({ route, navigation }: Props) {
 
   async function onSubmit() {
     if (wizard) {
-      if (form.image_uris.length === 0) { setStep(0); setPhotoError(true); return; }
+      // Photo is optional now — only Basic/Classification/Pricing steps are validated.
       for (let s = 1; s <= 3; s++) {
         const e = stepErrors(s);
         if (Object.keys(e).length) { setErrors(e); setStep(s); return; }
@@ -151,7 +149,7 @@ export default function ProductFormScreen({ route, navigation }: Props) {
           {show(0) && (
             <Card style={{ marginBottom: spacing.base }}>
               <Text style={[{ fontWeight: '600', fontSize: fontSize.sm, marginBottom: spacing.sm }]}>
-                Product Images ({form.image_uris.length}/8){wizard ? ' *' : ''}
+                Product Images ({form.image_uris.length}/8) (optional)
               </Text>
 
               {/* Image grid */}
@@ -224,11 +222,6 @@ export default function ProductFormScreen({ route, navigation }: Props) {
                   </Text>
                 </TouchableOpacity>
               )}
-              {photoError && form.image_uris.length === 0 && (
-                <Text style={{ color: colors.danger, fontSize: fontSize.xs, marginTop: spacing.xs }}>
-                  Please add at least one photo of the product to continue.
-                </Text>
-              )}
             </Card>
           )}
 
@@ -267,41 +260,39 @@ export default function ProductFormScreen({ route, navigation }: Props) {
               <View style={styles.row}>
                 <View style={styles.half}>
                   <Input
-                    label="SKU *"
+                    label="SKU"
                     value={form.sku}
                     onChangeText={(v) => setField('sku', v)}
-                    placeholder="e.g. WM-001"
+                    placeholder="e.g. WM-001 (optional)"
                     autoCapitalize="characters"
                     error={errors.sku}
                   />
                 </View>
-                {!wizard && (
-                  <View style={styles.half}>
-                    <Input
-                      label="Barcode"
-                      value={form.barcode}
-                      onChangeText={(v) => setField('barcode', v)}
-                      placeholder="Scan or type"
-                    />
-                    <TouchableOpacity
-                      onPress={async () => {
-                        if (!camPermission?.granted) {
-                          const res = await requestCamPermission();
-                          if (!res.granted) return;
-                        }
-                        setShowBarcodeScanner(true);
-                      }}
-                      style={{
-                        backgroundColor: colors.primary, borderRadius: borderRadius.md,
-                        paddingVertical: 8, alignItems: 'center', marginTop: 4,
-                      }}
-                    >
-                      <Text style={{ color: colors.textInverse, fontSize: fontSize.xs, fontWeight: fontWeight.semibold }}>
-                        📷 Scan Barcode
-                      </Text>
-                    </TouchableOpacity>
-                  </View>
-                )}
+                <View style={styles.half}>
+                  <Input
+                    label="Barcode"
+                    value={form.barcode}
+                    onChangeText={(v) => setField('barcode', v)}
+                    placeholder="Scan or type"
+                  />
+                  <TouchableOpacity
+                    onPress={async () => {
+                      if (!camPermission?.granted) {
+                        const res = await requestCamPermission();
+                        if (!res.granted) return;
+                      }
+                      setShowBarcodeScanner(true);
+                    }}
+                    style={{
+                      backgroundColor: colors.primary, borderRadius: borderRadius.md,
+                      paddingVertical: 8, alignItems: 'center', marginTop: 4,
+                    }}
+                  >
+                    <Text style={{ color: colors.textInverse, fontSize: fontSize.xs, fontWeight: fontWeight.semibold }}>
+                      📷 Scan Barcode
+                    </Text>
+                  </TouchableOpacity>
+                </View>
               </View>
 
               <Input

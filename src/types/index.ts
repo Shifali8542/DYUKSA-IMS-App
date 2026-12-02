@@ -64,7 +64,56 @@ export interface LowStockItem {
   warehouse: string;
 }
 
-// ── User / Profile 
+// ── Scanning (photo-based barcode/QR/label OCR) — /api/v1/scanning/
+// Backend doc: "Scanning API — Frontend Integration Guide" (confirmed by backend team)
+export type ScanStatus =
+  | 'pending'
+  | 'IDENTIFIED'
+  | 'IDENTIFIED_OCR'
+  | 'MULTIPLE_CODES'
+  | 'MULTIPLE_PRODUCTS'
+  | 'NO_IDENTIFIER'
+  | 'INVALID_IMAGE'
+  | 'ERROR';
+
+export interface ScanRequest {
+  id: number;
+  organisation: number;
+  attachment: number;
+  matched_product: number | null;
+  status: ScanStatus;
+  source: string; // e.g. "barcode" | "ocr"
+  identifier_value: string | null;
+  confidence: number | null;
+  needs_review: boolean;
+  created_at: string;
+  created_by: number;
+}
+
+// Response of POST /api/v1/scanning/ — only scan_id + status, no result yet
+export interface StartScanResponse {
+  scan_id: number;
+  status: ScanStatus;
+}
+
+export interface ReviewQueueItem {
+  id: number;
+  organisation: number;
+  scan_request: ScanRequest;
+  assigned_to: number | null;
+  corrected_identifier: string | null;
+  resolved_product: number | null;
+  resolved: boolean;
+  resolved_at: string | null;
+}
+
+// POST /api/v1/scanning/review/:id/resolve/ — send exactly ONE of these three fields
+export type ResolveReviewPayload =
+  | { confirm: true }
+  | { product_id: number }
+  | { corrected_identifier: string };
+
+// ── User / Profile
 export interface User {
   id: number;
   username: string;

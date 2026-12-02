@@ -61,6 +61,18 @@ export const NOTIFICATION_TYPE_LABEL: Record<string, string> = {
   general:         'General',
 };
 
+// ── Scanning status labels — match backend ScanStatus values exactly (see types/index.ts)
+export const SCAN_STATUS_LABEL: Record<string, string> = {
+  pending:           'Processing…',
+  IDENTIFIED:        'Product Found',
+  IDENTIFIED_OCR:    'Product Found (Label Text)',
+  MULTIPLE_CODES:    'Multiple Codes Found',
+  MULTIPLE_PRODUCTS: 'Multiple Matches Found',
+  NO_IDENTIFIER:     'No Barcode/Label Detected',
+  INVALID_IMAGE:     'Invalid Image',
+  ERROR:             'Scan Failed',
+};
+
 // ── Role Labels 
 export const IMS_ROLE_LABELS: Record<string, string> = {
   ims_admin:            'IMS Admin',
