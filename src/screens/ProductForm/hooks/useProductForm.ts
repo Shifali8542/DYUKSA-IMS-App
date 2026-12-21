@@ -1,9 +1,10 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { Alert } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
-import { ProductApi, ProductImageApi, CategoryApi, BrandApi, UnitApi, OrderApi } from '../../../api/api';
+import { ProductApi, ProductImageApi, CategoryApi, BrandApi, UnitApi, OrderApi, ScanningApi } from '../../../api/api';
 import { parseBackendError } from '../../../utils/parseError';
-import type { Category, Brand, Unit, Supplier } from '../../../types';
+import { draftToFormValues, draftReviewFields, matchIdByName } from '../../../utils/scanDraft';
+import type { Category, Brand, Unit, Supplier, Product, ScanProductDraft } from '../../../types';
 
 interface FormFields {
   name: string;
@@ -37,7 +38,20 @@ const EMPTY_FORM: FormFields = {
 
 type FormErrors = Partial<Record<keyof FormFields, string>>;
 
-export function useProductForm(productId?: number, prefillBarcode?: string) {
+/** Optional hooks into the save flow (used by the scan onboarding form; other callers can omit). */
+export interface ProductFormSaveOptions {
+  /** Extra validation run after the built-in checks. Return false to stop the save. */
+  beforeSave?: () => boolean;
+  /** Runs after the product is created and the scan is linked. Must not throw. */
+  onProductCreated?: (
+    product: Product,
+    lookups: { categories: Category[]; brands: Brand[]; units: Unit[] },
+  ) => Promise<void>;
+}
+
+export function useProductForm(
+  productId?: number, prefillBarcode?: string, scanDraft?: ScanProductDraft, saveOptions?: ProductFormSaveOptions,
+) {
   const isEdit = !!productId;
 
   const [form, setForm] = useState<FormFields>({ ...EMPTY_FORM, barcode: prefillBarcode ?? '' });
@@ -53,6 +67,16 @@ export function useProductForm(productId?: number, prefillBarcode?: string) {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [prefillBarcode]);
+  // ── Pre-fill from a scan's onboarding_draft (NEW_PRODUCT / rejected POSSIBLE_MATCH) ──
+  const reviewFields = useMemo(() => (scanDraft ? draftReviewFields(scanDraft.draft) : []), [scanDraft?.scanId]);
+
+  useEffect(() => {
+    if (scanDraft && !isEdit) {
+      setForm((prev) => ({ ...prev, ...draftToFormValues(scanDraft.draft) }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scanDraft?.scanId]);
+
   const [categories, setCategories] = useState<Category[]>([]);
   const [brands, setBrands] = useState<Brand[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
@@ -108,6 +132,32 @@ export function useProductForm(productId?: number, prefillBarcode?: string) {
   }, [productId]);
 
   useEffect(() => { loadData(); }, [loadData]);
+
+  // brand / category / unit come from the draft as plain text — match to an existing record (once per scan).
+  const fkMatchedFor = useRef<number | null>(null);
+  useEffect(() => {
+    if (!scanDraft || isEdit || loading || fkMatchedFor.current === scanDraft.scanId) return;
+    fkMatchedFor.current = scanDraft.scanId;
+    const d = scanDraft.draft;
+    setForm((prev) => ({
+      ...prev,
+      category: prev.category ?? matchIdByName(categories, d.category),
+      brand: prev.brand ?? matchIdByName(brands, d.brand),
+      unit: prev.unit ?? matchIdByName(units, d.unit),
+    }));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scanDraft?.scanId, loading, categories, brands, units]);
+
+  // After creating a product from a scan, link the scan's review item to it (backend-recommended way to close it).
+  async function linkScanToProduct(newProductId: number) {
+    if (!scanDraft) return;
+    try {
+      const reviewId = await ScanningApi.findReviewIdForScan({ id: scanDraft.scanId, review_id: scanDraft.reviewId });
+      if (reviewId) await ScanningApi.resolveReview(reviewId, { product_id: newProductId });
+    } catch (e: any) {
+      console.warn('[ProductForm] could not link scan to product:', e?.response?.status, e?.message);
+    }
+  }
 
   const [showBarcodeScanner, setShowBarcodeScanner] = useState(false);
 
@@ -282,6 +332,7 @@ export function useProductForm(productId?: number, prefillBarcode?: string) {
   // ── Submit 
   async function handleSave(): Promise<boolean> {
     if (!validate()) return false;
+    if (saveOptions?.beforeSave && !saveOptions.beforeSave()) return false;
 
     setSaving(true);
     try {
@@ -315,6 +366,9 @@ export function useProductForm(productId?: number, prefillBarcode?: string) {
       } else {
         savedProduct = await ProductApi.createProduct(payload);
       }
+
+      if (!isEdit && scanDraft) await linkScanToProduct(savedProduct.id);
+      if (!isEdit && scanDraft) await saveOptions?.onProductCreated?.(savedProduct, { categories, brands, units });
 
       // Upload all new images (file:// = new from device, http = already on server)
       const newImages = form.image_uris.filter((uri) => uri.startsWith('file://'));
@@ -370,7 +424,7 @@ export function useProductForm(productId?: number, prefillBarcode?: string) {
   }
 
   return {
-    form, setField, errors, setErrors,
+    form, setField, errors, setErrors, reviewFields,
     categories, brands, units, suppliers,
     loading, saving, saved, isEdit,
     showBarcodeScanner, setShowBarcodeScanner, onBarcodeScan,

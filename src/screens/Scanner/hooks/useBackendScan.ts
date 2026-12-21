@@ -1,36 +1,41 @@
 import { useCallback, useRef, useState } from 'react';
+import { Alert } from 'react-native';
+import * as ImagePicker from 'expo-image-picker';
 import type { CameraView } from 'expo-camera';
 import { ScanningApi, ProductApi } from '../../../api/api';
-import type { Product, ScanRequest } from '../../../types';
+import type { Product, ScanOnboardingDraft, ScanRequest } from '../../../types';
 import { parseBackendError } from '../../../utils/parseError';
+import { SCAN_CONFIG } from '../../../constants';
 
-const POLL_INTERVAL_MS = 1000;
-const POLL_TIMEOUT_MS = 20000;
+
+const {
+  POLL_INTERVAL_MS, POLL_SLOW_INTERVAL_MS, POLL_SLOW_AFTER_MS, POLL_TIMEOUT_MS, POLL_TIMEOUT_PER_EXTRA_PHOTO_MS,
+  CAPTURE_QUALITY, CAPTURE_RETRY_DELAY_MS, MAX_SCAN_PHOTOS,
+} = SCAN_CONFIG;
 
 export type BackendScanState =
   | { phase: 'idle' }
+  | { phase: 'collecting'; photos: string[] }          // multi-angle: user is adding photos before sending
   | { phase: 'capturing' }
   | { phase: 'uploading' }
   | { phase: 'processing'; scanId: number }
   | { phase: 'identified'; scan: ScanRequest; product: Product }
+  | { phase: 'possible_match'; scan: ScanRequest; product: Product }
+  | { phase: 'new_product'; scan: ScanRequest; draft: ScanOnboardingDraft }
   | { phase: 'needs_review'; scan: ScanRequest }
-  | { phase: 'not_identified'; scan: ScanRequest }
   | { phase: 'timeout' }
   | { phase: 'error'; message: string };
 
-/**
- * Photo-based scan flow backed by /api/v1/scanning/ — capture a frame from the
- * live camera, upload it, poll for the OCR/barcode result, and resolve the
- * matched product. Separate from useScanner's live barcode decode (that one
- * never leaves the device); this one always goes through the backend.
- */
 export function useBackendScan() {
   const [state, setState] = useState<BackendScanState>({ phase: 'idle' });
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const runRef = useRef(0);
+  const [resolving, setResolving] = useState(false);
 
   const stopPolling = useCallback(() => {
+    runRef.current += 1;
     if (pollRef.current) {
-      clearInterval(pollRef.current);
+      clearTimeout(pollRef.current);
       pollRef.current = null;
     }
   }, []);
@@ -40,82 +45,89 @@ export function useBackendScan() {
     setState({ phase: 'idle' });
   }, [stopPolling]);
 
-    const scanPhoto = useCallback(async (camera: CameraView) => {
+  /** Take one photo (retrying once — the camera can briefly refuse right after it opens). Returns its uri. */
+  const capture = useCallback(async (camera: CameraView): Promise<string> => {
+    let photo;
     try {
-            console.log('[BackendScan] capturing photo…');
-      setState({ phase: 'capturing' });
-      // Backend-requested: 0.85–0.9 for this shot — every capture here goes to
-      // OCR, and the pipeline can't recover detail a low-quality JPEG already discarded.
-      // NOTE: skipProcessing removed — it's a known cause of "Failed to capture image"
-      // on several Android/expo-camera combinations.
-      let photo;
-      try {
-        photo = await camera.takePictureAsync({ quality: 0.9 });
-      } catch (captureErr) {
-        // One-time retry: on some devices the very first capture after live
-        // barcode-scanning stops still races the hardware. A short pause
-        // and a second attempt usually succeeds without bothering the user.
-        console.log('[BackendScan] first capture attempt failed, retrying once:', captureErr);
-        await new Promise((r) => setTimeout(r, 300));
-        photo = await camera.takePictureAsync({ quality: 0.9 });
-      }
-      if (!photo?.uri) throw new Error('Could not capture a photo.');
-      console.log('[BackendScan] captured:', photo.uri);
+      photo = await camera.takePictureAsync({ quality: CAPTURE_QUALITY });
+    } catch (captureErr) {
+      console.log('[BackendScan] first capture attempt failed, retrying once:', captureErr);
+      await new Promise((r) => setTimeout(r, CAPTURE_RETRY_DELAY_MS));
+      photo = await camera.takePictureAsync({ quality: CAPTURE_QUALITY });
+    }
+    if (!photo?.uri) throw new Error('Could not capture a photo.');
+    console.log('[BackendScan] captured:', photo.uri);
+    return photo.uri;
+  }, []);
 
+  /** Upload one or more photos of the same product, then poll until the backend has merged them. */
+  const submitPhotos = useCallback(async (uris: string[]) => {
+    try {
       setState({ phase: 'uploading' });
-      const { scan_id, status: initialStatus } = await ScanningApi.startScan({
-        uri: photo.uri,
-        name: `scan_${Date.now()}.jpg`,
-        type: 'image/jpeg',
-      });
-      console.log('[BackendScan] POST /scanning/ → scan_id:', scan_id, 'status:', initialStatus);
+      const stamp = Date.now();
+      const { scan_id, status: initialStatus, image_count } = await ScanningApi.startScan(
+        uris.map((uri, i) => ({ uri, name: `scan_${stamp}_${i}.jpg`, type: 'image/jpeg' })),
+      );
+      console.log('[BackendScan] POST /scanning/ → scan_id:', scan_id, 'status:', initialStatus, 'images:', image_count ?? uris.length);
 
       setState({ phase: 'processing', scanId: scan_id });
       const startedAt = Date.now();
+      // every extra photo adds server-side OCR time — give the poll proportionally longer
+      const timeoutMs = POLL_TIMEOUT_MS + (uris.length - 1) * POLL_TIMEOUT_PER_EXTRA_PHOTO_MS;
+      stopPolling();
+      const runId = runRef.current;
 
-      pollRef.current = setInterval(async () => {
+      const poll = async () => {
         try {
           const scan = await ScanningApi.getScan(scan_id);
+          if (runId !== runRef.current) return;
           console.log('[BackendScan] poll scan_id', scan_id, '→ status:', scan.status, 'matched_product:', scan.matched_product);
 
-          if (scan.status === 'pending') {
-            if (Date.now() - startedAt > POLL_TIMEOUT_MS) {
-              console.log('[BackendScan] timed out after', POLL_TIMEOUT_MS, 'ms, scan_id:', scan_id);
-              stopPolling();
+          // pending = queued, processing = worker picked it up — both mean "not finished yet"
+          if (scan.status === 'pending' || scan.status === 'processing') {
+            const elapsed = Date.now() - startedAt;
+            if (elapsed > timeoutMs) {
+              console.log('[BackendScan] timed out after', timeoutMs, 'ms, scan_id:', scan_id);
               setState({ phase: 'timeout' });
+              return;
             }
-            return; // keep polling
-          }
-
-          stopPolling();
-
-          if (scan.status === 'IDENTIFIED' || scan.status === 'IDENTIFIED_OCR') {
-            if (scan.matched_product) {
-              const product = await ProductApi.getProduct(scan.matched_product);
-              console.log('[BackendScan] identified product:', product.sku, product.name);
-              setState({ phase: 'identified', scan, product });
-            } else {
-              console.log('[BackendScan] IDENTIFIED status but matched_product is null — treating as not_identified');
-              setState({ phase: 'not_identified', scan });
-            }
+            pollRef.current = setTimeout(poll, elapsed > POLL_SLOW_AFTER_MS ? POLL_SLOW_INTERVAL_MS : POLL_INTERVAL_MS);
             return;
           }
 
-          if (scan.status === 'MULTIPLE_CODES' || scan.status === 'MULTIPLE_PRODUCTS') {
-            console.log('[BackendScan] ambiguous result, needs_review:', scan.needs_review);
-            setState({ phase: 'needs_review', scan });
+          // Backend now marks failed jobs as ERROR (terminal) — show an error with retry instead of waiting
+          if (scan.status === 'ERROR') {
+            setState({ phase: 'error', message: 'The scan could not be processed. Please try again.' });
             return;
           }
 
-          // NO_IDENTIFIER | INVALID_IMAGE | ERROR
-          console.log('[BackendScan] terminal non-match status:', scan.status);
-          setState({ phase: 'not_identified', scan });
+          console.log('[BackendScan] outcome:', scan.outcome);
+          if (scan.outcome === 'MATCHED' || scan.outcome === 'POSSIBLE_MATCH') {
+            if (!scan.matched_product) {
+              setState({ phase: 'needs_review', scan });
+              return;
+            }
+            const product = await ProductApi.getProduct(scan.matched_product);
+            if (runId !== runRef.current) return;
+            setState({ phase: scan.outcome === 'MATCHED' ? 'identified' : 'possible_match', scan, product });
+            return;
+          }
+
+          if (scan.outcome === 'NEW_PRODUCT') {
+            setState({ phase: 'new_product', scan, draft: scan.onboarding_draft ?? {} });
+            return;
+          }
+
+          // NEEDS_REVIEW (blurry / ambiguous / INVALID_IMAGE) — handled on the review path, not as a failure
+          setState({ phase: 'needs_review', scan });
         } catch (e: any) {
+          if (runId !== runRef.current) return;
           console.log('[BackendScan] poll error:', e?.message, e?.response?.status, e?.response?.data);
-          stopPolling();
           setState({ phase: 'error', message: parseBackendError(e) });
         }
-      }, POLL_INTERVAL_MS);
+      };
+
+      pollRef.current = setTimeout(poll, POLL_INTERVAL_MS);
     } catch (e: any) {
       console.log('[BackendScan] upload/capture error:', e?.message, e?.response?.status, e?.response?.data);
       stopPolling();
@@ -123,5 +135,78 @@ export function useBackendScan() {
     }
   }, [stopPolling]);
 
-  return { state, scanPhoto, reset };
+  /** Single-photo scan: capture one photo and send it straight away. */
+  const scanPhoto = useCallback(async (camera: CameraView) => {
+    try {
+      console.log('[BackendScan] capturing photo…');
+      setState({ phase: 'capturing' });
+      const uri = await capture(camera);
+      await submitPhotos([uri]);
+    } catch (e: any) {
+      console.log('[BackendScan] capture error:', e?.message);
+      stopPolling();
+      setState({ phase: 'error', message: parseBackendError(e) });
+    }
+  }, [capture, submitPhotos, stopPolling]);
+
+  // ── Multi-angle: collect several photos of one product, then send them together ──
+  const startCollecting = useCallback(() => {
+    stopPolling();
+    setState({ phase: 'collecting', photos: [] });
+  }, [stopPolling]);
+
+  const addPhotos = useCallback((uris: string[]) => {
+    setState((prev) => (
+      prev.phase === 'collecting'
+        ? { phase: 'collecting', photos: [...prev.photos, ...uris].slice(0, MAX_SCAN_PHOTOS) }
+        : prev
+    ));
+  }, []);
+
+  const takePhoto = useCallback(async (camera: CameraView) => {
+    try {
+      addPhotos([await capture(camera)]);
+    } catch (e: any) {
+      Alert.alert('Error', parseBackendError(e));
+    }
+  }, [capture, addPhotos]);
+
+  const pickFromGallery = useCallback(async (remaining: number) => {
+    if (remaining <= 0) return;
+    const res = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      allowsMultipleSelection: true,
+      selectionLimit: remaining,
+      quality: CAPTURE_QUALITY,
+    });
+    if (!res.canceled && res.assets.length > 0) addPhotos(res.assets.map((a) => a.uri));
+  }, [addPhotos]);
+
+  const removeLastPhoto = useCallback(() => {
+    setState((prev) => (prev.phase === 'collecting' ? { phase: 'collecting', photos: prev.photos.slice(0, -1) } : prev));
+  }, []);
+
+  // POSSIBLE_MATCH
+  const confirmMatch = useCallback(async (scan: ScanRequest): Promise<boolean> => {
+    setResolving(true);
+    try {
+      const reviewId = await ScanningApi.findReviewIdForScan(scan);
+      if (!reviewId) {
+        setState({ phase: 'error', message: "Couldn't find the review item for this scan." });
+        return false;
+      }
+      await ScanningApi.resolveReview(reviewId, { confirm: true });
+      return true;
+    } catch (e: any) {
+      setState({ phase: 'error', message: parseBackendError(e) });
+      return false;
+    } finally {
+      setResolving(false);
+    }
+  }, []);
+
+  return {
+    state, scanPhoto, reset, confirmMatch, resolving,
+    startCollecting, takePhoto, pickFromGallery, removeLastPhoto, submitPhotos,
+  };
 }

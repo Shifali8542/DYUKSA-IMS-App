@@ -24,6 +24,11 @@ const CAN_ADJUST_STOCK = new Set([
   ...MANAGEMENT, 'inventory_controller', 'receiving_staff',
 ]);
 
+// Backend CanScanProducts — view + resolve the scan review queue
+const CAN_SCAN_PRODUCTS = new Set([
+  ...ADMIN, 'warehouse_mgr', 'receiving_staff', 'inventory_controller', 'picker',
+]);
+
 const CAN_MANAGE_ORDERS = new Set([
   ...MANAGEMENT, 'order_manager', 'ims_sales_exec',
 ]);
@@ -60,6 +65,7 @@ export interface Permissions {
   // Inventory
   canAdjustStock: boolean;
   canViewInventory: boolean;
+  canScanProducts: boolean;
   // Orders
   canCreateOrders: boolean;
   canConfirmOrders: boolean;
@@ -103,6 +109,7 @@ export function usePermissions(): Permissions {
       // Inventory
       canAdjustStock: CAN_ADJUST_STOCK.has(r),
       canViewInventory: true, // all roles
+      canScanProducts: CAN_SCAN_PRODUCTS.has(r),
       // Orders
       canCreateOrders: CAN_MANAGE_ORDERS.has(r),
       canConfirmOrders: CAN_MANAGE_ORDERS.has(r),

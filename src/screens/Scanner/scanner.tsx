@@ -8,19 +8,22 @@ import { useTheme } from '../../theme/ThemeContext';
 import { usePermissions } from '../../hooks/usePermissions';
 import { useAutoFallbackScan } from './hooks/useAutoFallbackScan';
 import Button from '../../components/Button/Button';
-import { SCAN_STATUS_LABEL } from '../../constants';
+import PossibleMatchCard from './components/PossibleMatchCard';
+import NewProductCard from './components/NewProductCard';
+import NeedsReviewCard from './components/NeedsReviewCard';
+import PhotoCollectorCard from './components/PhotoCollectorCard';
+import { toScanProductDraft, barcodeToScanFormDraft } from '../../utils/scanDraft';
+import { SCAN_STATUS_LABEL, SCAN_CONFIG } from '../../constants';
 import type { MainStackParamList } from '../../types';
 
 type Props = NativeStackScreenProps<MainStackParamList, 'Scanner'>;
 
 export default function ScannerScreen({ navigation }: Props) {
   const { colors, spacing, fontSize, fontWeight, borderRadius } = useTheme();
-  const { canCreateProducts } = usePermissions();
-   const cameraRef = useRef<CameraView>(null);
-  // expo-camera fires this once the native camera session is actually ready —
-  // calling takePictureAsync before this can throw "Failed to capture image".
+  const { canCreateProducts, canScanProducts } = usePermissions();
+  const cameraRef = useRef<CameraView>(null);
   const [cameraReady, setCameraReady] = useState(false);
-  const { mode, liveScan, backendScan, reset, scanNow, autoRetryExhausted } = useAutoFallbackScan(cameraRef, cameraReady);
+  const { mode, liveScan, backendScan, reset, scanNow, startMultiPhoto } = useAutoFallbackScan(cameraRef, cameraReady);
   const { permission, requestPermission, result, torch, toggleTorch, handleBarCodeScanned } = liveScan;
 
   // ── Permission not granted yet ──
@@ -113,7 +116,7 @@ export default function ScannerScreen({ navigation }: Props) {
           <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.lg }}>
             {canCreateProducts && (
               <TouchableOpacity
-                onPress={() => { reset(); navigation.navigate('ProductForm', { barcode: result.barcode }); }}
+                onPress={() => { const scanDraft = barcodeToScanFormDraft(result.barcode); reset(); navigation.navigate('ScanProductForm', { scanDraft }); }}
                 style={{ flex: 1, backgroundColor: colors.primary, borderRadius: borderRadius.md, paddingVertical: spacing.md, alignItems: 'center' }}
               >
                 <Text style={{ color: colors.textInverse, fontSize: fontSize.sm, fontWeight: fontWeight.semibold }}>Create Product</Text>
@@ -148,7 +151,21 @@ export default function ScannerScreen({ navigation }: Props) {
   function BackendScanOverlay() {
     const { state } = backendScan;
 
+
     if (state.phase === 'idle') return null;
+
+    if (state.phase === 'collecting') {
+      return (
+        <PhotoCollectorCard
+          photos={state.photos}
+          onTakePhoto={() => { if (cameraRef.current) backendScan.takePhoto(cameraRef.current); }}
+          onPickFromGallery={() => backendScan.pickFromGallery(SCAN_CONFIG.MAX_SCAN_PHOTOS - state.photos.length)}
+          onRemoveLast={backendScan.removeLastPhoto}
+          onSubmit={() => backendScan.submitPhotos(state.photos)}
+          onCancel={reset}
+        />
+      );
+    }
 
     if (state.phase === 'capturing' || state.phase === 'uploading' || state.phase === 'processing') {
       return (
@@ -196,52 +213,43 @@ export default function ScannerScreen({ navigation }: Props) {
       );
     }
 
-    if (state.phase === 'needs_review') {
+    if (state.phase === 'possible_match') {
       return (
-        <View style={[styles.resultCard, { backgroundColor: colors.surface, padding: spacing.lg }]}>
-          <Text style={{ color: colors.warning, fontSize: fontSize.xs, fontWeight: fontWeight.medium, marginBottom: spacing.xs }}>
-            {SCAN_STATUS_LABEL[state.scan.status] ?? 'NEEDS REVIEW'}
-          </Text>
-          <Text style={{ color: colors.textPrimary, fontSize: fontSize.md, fontWeight: fontWeight.semibold }}>
-            Found more than one possible match
-          </Text>
-          <Text style={{ color: colors.textSecondary, fontSize: fontSize.sm, marginTop: 2 }}>
-            It's been sent to the review queue for a manual check.
-          </Text>
-          <View style={{ marginTop: spacing.lg }}>
-            <Button title="Scan Again" onPress={reset} size="sm" variant="ghost" />
-          </View>
-        </View>
+        <PossibleMatchCard
+          product={state.product}
+          resolving={backendScan.resolving}
+          canReject={canCreateProducts}
+          onConfirm={async () => {
+            if (await backendScan.confirmMatch(state.scan)) {
+              reset();
+              navigation.navigate('ProductDetails', { productId: state.product.id });
+            }
+          }}
+          onReject={() => { const scanDraft = toScanProductDraft(state.scan); reset(); navigation.navigate('ScanProductForm', { scanDraft }); }}
+          onScanAgain={reset}
+        />
       );
     }
 
-    if (state.phase === 'not_identified') {
+    if (state.phase === 'new_product') {
       return (
-        <View style={[styles.resultCard, { backgroundColor: colors.surface, padding: spacing.lg }]}>
-          <Text style={{ color: colors.warning, fontSize: fontSize.xs, fontWeight: fontWeight.medium, marginBottom: spacing.xs }}>
-            {SCAN_STATUS_LABEL[state.scan.status] ?? 'NOT IDENTIFIED'}
-          </Text>
-          <Text style={{ color: colors.textPrimary, fontSize: fontSize.md, fontWeight: fontWeight.semibold }}>
-            Couldn't identify a product from this photo
-          </Text>
+        <NewProductCard
+          draft={state.draft}
+          canCreate={canCreateProducts}
+          onCreate={() => { const scanDraft = toScanProductDraft(state.scan); reset(); navigation.navigate('ScanProductForm', { scanDraft }); }}
+          onScanAgain={reset}
+        />
+      );
+    }
 
-          <View style={{ flexDirection: 'row', gap: spacing.sm, marginTop: spacing.lg }}>
-            {canCreateProducts && !!state.scan.identifier_value && (
-              <TouchableOpacity
-                onPress={() => { const barcode = state.scan.identifier_value!; reset(); navigation.navigate('ProductForm', { barcode }); }}
-                style={{ flex: 1, backgroundColor: colors.primary, borderRadius: borderRadius.md, paddingVertical: spacing.md, alignItems: 'center' }}
-              >
-                <Text style={{ color: colors.textInverse, fontSize: fontSize.sm, fontWeight: fontWeight.semibold }}>Create Product</Text>
-              </TouchableOpacity>
-            )}
-            <TouchableOpacity
-              onPress={reset}
-              style={{ flex: 1, backgroundColor: colors.surfaceSecondary, borderRadius: borderRadius.md, paddingVertical: spacing.md, alignItems: 'center', borderWidth: 1, borderColor: colors.border }}
-            >
-              <Text style={{ color: colors.textPrimary, fontSize: fontSize.sm, fontWeight: fontWeight.semibold }}>Scan Again</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
+    if (state.phase === 'needs_review') {
+      return (
+        <NeedsReviewCard
+          scan={state.scan}
+          canReview={canScanProducts}
+          onOpenReview={() => { reset(); navigation.navigate('ScanReview'); }}
+          onScanAgain={reset}
+        />
       );
     }
 
@@ -273,7 +281,7 @@ export default function ScannerScreen({ navigation }: Props) {
   // ── Main camera view ──
   return (
     <View style={styles.container}>
-            <CameraView
+      <CameraView
         ref={cameraRef}
         style={styles.camera}
         facing="back"
@@ -290,7 +298,7 @@ export default function ScannerScreen({ navigation }: Props) {
           <View>
             <View style={styles.scanArea} />
             <Text style={{ color: 'rgba(255,255,255,0.8)', fontSize: 14, textAlign: 'center', marginTop: 16 }}>
-              {autoRetryExhausted ? "Tap 'Scan Now' below to try again" : 'Point camera at barcode'}
+              Scan a barcode, or tap Scan / Multi-image below
             </Text>
           </View>
         )}
@@ -319,21 +327,37 @@ export default function ScannerScreen({ navigation }: Props) {
         ) : (
           <>
             <ResultOverlay />
-            {/* Optional manual override — skip the auto-fallback wait and scan the photo right now */}
+            {/* Two choices: take one photo now, or collect several photos first */}
             {result.status === 'idle' && (
-              <TouchableOpacity
-                onPress={scanNow}
-                style={{
-                  flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
-                  backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: borderRadius.md,
-                  paddingVertical: spacing.md, paddingHorizontal: spacing.lg,
-                }}
-              >
-                <Text style={{ fontSize: 18 }}>📷</Text>
-                <Text style={{ color: '#fff', fontSize: fontSize.sm, fontWeight: fontWeight.semibold }}>
-                  Scan Now
-                </Text>
-              </TouchableOpacity>
+              <View style={{ flexDirection: 'row', gap: spacing.sm }}>
+                <TouchableOpacity
+                  onPress={scanNow}
+                  style={{
+                    flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
+                    backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: borderRadius.md,
+                    paddingVertical: spacing.md, paddingHorizontal: spacing.lg,
+                  }}
+                >
+                  <Text style={{ fontSize: 18 }}>📷</Text>
+                  <Text style={{ color: '#fff', fontSize: fontSize.sm, fontWeight: fontWeight.semibold }}>
+                    Scan
+                  </Text>
+                </TouchableOpacity>
+                {/* Several angles of one product → backend merges them → fewer fields to type */}
+                <TouchableOpacity
+                  onPress={startMultiPhoto}
+                  style={{
+                    flexDirection: 'row', alignItems: 'center', gap: spacing.sm,
+                    backgroundColor: 'rgba(0,0,0,0.6)', borderRadius: borderRadius.md,
+                    paddingVertical: spacing.md, paddingHorizontal: spacing.lg,
+                  }}
+                >
+                  <Text style={{ fontSize: 18 }}>🖼</Text>
+                  <Text style={{ color: '#fff', fontSize: fontSize.sm, fontWeight: fontWeight.semibold }}>
+                    Multi-image
+                  </Text>
+                </TouchableOpacity>
+              </View>
             )}
           </>
         )}

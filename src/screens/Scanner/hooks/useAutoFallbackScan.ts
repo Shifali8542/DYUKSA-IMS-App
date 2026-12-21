@@ -2,29 +2,14 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { CameraView } from 'expo-camera';
 import { useScanner } from './useScanner';
 import { useBackendScan } from './useBackendScan';
+import { SCAN_CONFIG } from '../../../constants';
 
-// Industry-standard cascading scan (Scandit / Zebra / Shopify POS all do this):
-// 1. Try the fast on-device barcode/QR decode first — free, instant, no network.
-// 2. If nothing decodes within this window, assume the code is damaged, absent,
-//    or it's a plain label with no barcode — automatically fall back to the
-//    backend photo + OCR pipeline (/api/v1/scanning/). No manual switching.
-const AUTO_FALLBACK_MS = 2500;
 
-// Backend-confirmed (no server-side rate limit exists yet): enforce a minimum
-// gap between AUTOMATIC fallback calls, and stop auto-retrying after a few
-// failed attempts so an idle camera doesn't loop forever. Manual "Scan Now"
-// always bypasses both — it's an explicit user request, not automatic.
-const AUTO_RETRY_COOLDOWN_MS = 4000; // backend asked for 3–5s
-const MAX_AUTO_ATTEMPTS = 3;
+const { AUTO_FALLBACK_ENABLED, AUTO_FALLBACK_MS, AUTO_RETRY_COOLDOWN_MS, MAX_AUTO_ATTEMPTS, CAMERA_SWITCH_DELAY_MS } = SCAN_CONFIG;
 
 export type ScanMode = 'live' | 'backend';
 
-/**
- * Orchestrates useScanner (on-device decode) and useBackendScan (photo+OCR),
- * handing off from one to the other automatically. This is the single hook
- * the Scanner screen should use — it owns which mode is active so the screen
- * doesn't need its own toggle/state for that.
- */
+
 export function useAutoFallbackScan(cameraRef: React.RefObject<CameraView | null>, isCameraReady: boolean) {
   const liveScan = useScanner();
   const backendScan = useBackendScan();
@@ -52,18 +37,12 @@ export function useAutoFallbackScan(cameraRef: React.RefObject<CameraView | null
       return;
     }
     clearFallbackTimer();
-    // Turning off live barcode-scanning (setMode('backend') removes the
-    // onBarcodeScanned prop) doesn't take effect in the camera hardware
-    // until the next render. Calling takePictureAsync in the same tick
-    // means the camera is still mid-barcode-scan when the photo request
-    // arrives — a known expo-camera conflict that throws
-    // "Failed to capture image". A short pause lets the switch land first.
     setMode('backend');
     setTimeout(() => {
       if (cameraRef.current) {
         backendScan.scanPhoto(cameraRef.current);
       }
-    }, 300);
+    }, CAMERA_SWITCH_DELAY_MS);
   }, [cameraRef, backendScan, clearFallbackTimer]);
 
   const armFallbackTimer = useCallback(() => {
@@ -98,7 +77,7 @@ export function useAutoFallbackScan(cameraRef: React.RefObject<CameraView | null
   }, [clearFallbackTimer, triggerBackendScan]);
   // Arm the fallback timer whenever we're freshly idle on the live side.
   useEffect(() => {
-    if (mode === 'live' && liveScan.result.status === 'idle') {
+    if (AUTO_FALLBACK_ENABLED && mode === 'live' && liveScan.result.status === 'idle') {
       armFallbackTimer();
     }
     return clearFallbackTimer;
@@ -106,7 +85,6 @@ export function useAutoFallbackScan(cameraRef: React.RefObject<CameraView | null
   }, [mode, liveScan.result.status]);
 
   // The on-device decoder clearly read *something* (even if it's not in the
-  // catalogue) — that's a definitive identifier, OCR wouldn't help. Cancel the fallback.
   useEffect(() => {
     if (liveScan.result.status !== 'idle') {
       clearFallbackTimer();
@@ -118,7 +96,6 @@ export function useAutoFallbackScan(cameraRef: React.RefObject<CameraView | null
     liveScan.resetScan();
     backendScan.reset();
     setMode('live');
-    // A fresh user-initiated cycle gets a fresh auto-retry budget.
     autoAttemptsRef.current = 0;
     lastAutoTriggerAtRef.current = 0;
     setAutoRetryExhausted(false);
@@ -130,5 +107,12 @@ export function useAutoFallbackScan(cameraRef: React.RefObject<CameraView | null
     triggerBackendScan();
   }, [triggerBackendScan]);
 
-  return { mode, liveScan, backendScan, reset, scanNow, autoRetryExhausted };
+  // Multi-angle scan: stop the auto-fallback and let the user collect several photos first.
+  const startMultiPhoto = useCallback(() => {
+    clearFallbackTimer();
+    setMode('backend');
+    backendScan.startCollecting();
+   }, [backendScan, clearFallbackTimer]);
+
+  return { mode, liveScan, backendScan, reset, scanNow, startMultiPhoto };
 }

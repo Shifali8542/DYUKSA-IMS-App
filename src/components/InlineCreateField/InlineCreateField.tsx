@@ -11,29 +11,30 @@ interface Option {
 }
 
 interface Props {
-  label:        string;
-  value:        number | null;
-  options:      Option[];
-  onSelect:     (id: number | null) => void;
-  onCreate:     (name: string) => Promise<Option | null>;
-  onDelete?:    (id: number, name: string) => void;
-  error?:       string;
-  required?:    boolean;
+  label: string;
+  value: number | null;
+  options: Option[];
+  onSelect: (id: number | null) => void;
+  onCreate?: (name: string) => Promise<Option | null>;   // omit → pick-existing only (no "New" button)
+  onDelete?: (id: number, name: string) => void;
+  error?: string;
+  highlight?: boolean;   // yellow — value needs a double-check (e.g. OCR unsure)
+  required?: boolean;
   createLabel?: string;
-  extraField?:  { placeholder: string; label: string };
+  extraField?: { placeholder: string; label: string };
 }
 
 export default function InlineCreateField({
-  label, value, options, onSelect, onCreate, onDelete, error, required,
+  label, value, options, onSelect, onCreate, onDelete, error, highlight, required,
   createLabel = 'New', extraField,
 }: Props) {
   const { colors, spacing, fontSize, fontWeight, borderRadius } = useTheme();
   const [dropdownOpen, setDropdownOpen] = useState(false);
-  const [showCreate, setShowCreate]     = useState(false);
-  const [newName, setNewName]           = useState('');
-  const [extraVal, setExtraVal]         = useState('');
-  const [creating, setCreating]         = useState(false);
-  const [search, setSearch]             = useState('');
+  const [showCreate, setShowCreate] = useState(false);
+  const [newName, setNewName] = useState('');
+  const [extraVal, setExtraVal] = useState('');
+  const [creating, setCreating] = useState(false);
+  const [search, setSearch] = useState('');
 
   const selectedOption = options.find((o) => o.id === value);
 
@@ -55,7 +56,7 @@ export default function InlineCreateField({
 
   async function handleCreate() {
     const name = newName.trim();
-    if (!name) return;
+    if (!name || !onCreate) return;
 
     setCreating(true);
     try {
@@ -96,8 +97,8 @@ export default function InlineCreateField({
         onPress={openDropdown}
         style={{
           flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between',
-          backgroundColor: colors.surfaceSecondary, borderRadius: borderRadius.md,
-          borderWidth: 1, borderColor: error ? colors.danger : colors.border,
+          backgroundColor: highlight && !error ? colors.warningLight : colors.surfaceSecondary, borderRadius: borderRadius.md,
+          borderWidth: 1, borderColor: error ? colors.danger : highlight ? colors.warning : colors.border,
           paddingHorizontal: spacing.base, paddingVertical: 12,
         }}
       >
@@ -123,7 +124,7 @@ export default function InlineCreateField({
           onPress={() => setDropdownOpen(false)}
         >
           <Pressable
-            onPress={() => {}}
+            onPress={() => { }}
             style={{
               backgroundColor: colors.surface, borderRadius: borderRadius.lg,
               maxHeight: 420, overflow: 'hidden',
@@ -255,19 +256,21 @@ export default function InlineCreateField({
                 </View>
               ) : (
                 <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-                  <TouchableOpacity
-                    onPress={() => setShowCreate(true)}
-                    style={{
-                      flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
-                      backgroundColor: colors.primaryLight, borderRadius: borderRadius.md,
-                      paddingVertical: 10, gap: 6,
-                    }}
-                  >
-                    <Text style={{ color: colors.primary, fontSize: 16 }}>+</Text>
-                    <Text style={{ color: colors.primary, fontSize: fontSize.sm, fontWeight: fontWeight.semibold }}>
-                      {createLabel}
-                    </Text>
-                  </TouchableOpacity>
+                  {onCreate && (
+                    <TouchableOpacity
+                      onPress={() => setShowCreate(true)}
+                      style={{
+                        flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center',
+                        backgroundColor: colors.primaryLight, borderRadius: borderRadius.md,
+                        paddingVertical: 10, gap: 6,
+                      }}
+                    >
+                      <Text style={{ color: colors.primary, fontSize: 16 }}>+</Text>
+                      <Text style={{ color: colors.primary, fontSize: fontSize.sm, fontWeight: fontWeight.semibold }}>
+                        {createLabel}
+                      </Text>
+                    </TouchableOpacity>
+                  )}
 
                   {value && (
                     <TouchableOpacity

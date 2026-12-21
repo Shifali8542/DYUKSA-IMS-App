@@ -64,10 +64,10 @@ export interface LowStockItem {
   warehouse: string;
 }
 
-// ── Scanning (photo-based barcode/QR/label OCR) — /api/v1/scanning/
 // Backend doc: "Scanning API — Frontend Integration Guide" (confirmed by backend team)
 export type ScanStatus =
   | 'pending'
+  | 'processing'
   | 'IDENTIFIED'
   | 'IDENTIFIED_OCR'
   | 'MULTIPLE_CODES'
@@ -75,6 +75,78 @@ export type ScanStatus =
   | 'NO_IDENTIFIER'
   | 'INVALID_IMAGE'
   | 'ERROR';
+
+// Catalogue decision made by the backend — the field the frontend branches on
+export type ScanOutcome = 'MATCHED' | 'POSSIBLE_MATCH' | 'NEW_PRODUCT' | 'NEEDS_REVIEW';
+
+// onboarding_draft — OCR pre-fill data for the add-product form (flat object + _meta). {} for MATCHED.
+export interface ScanOnboardingDraft {
+  gtin?: string | null;
+  barcode_raw?: string | null;
+  sku?: string | null;
+  internal_code?: string | null;
+  product_name?: string | null;
+  brand?: string | null;
+  manufacturer?: string | null;
+  category?: string | null;
+  variant?: string | null;
+  unit?: string | null;
+  net_quantity?: number | string | null;
+  pack_size?: string | null;
+  mrp?: number | string | null;
+  currency?: string | null;
+  manufacturing_date?: string | null;
+  expiry_date?: string | null;
+  batch?: string | null;
+  status?: string;
+  custom?: { hsn_code?: string;[key: string]: any };
+  _meta?: { needs_review?: string[]; confidence?: number; images_used?: number };
+}
+
+// The 17 final label values sent to POST /api/v1/scanning/:id/onboard/ (dataset ground truth).
+// Every key must be present; unknown values are null. Dates are YYYY-MM-DD, numbers are strings.
+export interface ScanOnboardLabels {
+  gtin: string | null;
+  barcode_raw: string | null;
+  sku: string | null;
+  internal_code: string | null;
+  product_name: string;
+  brand: string | null;
+  manufacturer: string | null;
+  category: string;
+  variant: string | null;
+  net_quantity: string;
+  unit: string;
+  pack_size: string | null;
+  mrp: string | null;
+  currency: string | null;
+  manufacturing_date: string;
+  expiry_date: string;
+  batch: string;
+}
+
+// A photo to upload to POST /api/v1/scanning/ (React Native FormData file shape)
+export interface ScanUploadFile { uri: string; name: string; type: string }
+
+export interface ScanOnboardPayload {
+  product_id: number;
+  labels: ScanOnboardLabels;
+}
+
+// Route param for ProductForm when it is opened from a scan
+export interface ScanProductDraft {
+  scanId: number;
+  reviewId: number | null;
+  draft: ScanOnboardingDraft;
+}
+
+// Route param for ScanProductForm. scanId is null when the form is opened from an on-device barcode
+// scan (no backend photo scan exists, so there is nothing to link or onboard).
+export interface ScanFormDraft {
+  scanId: number | null;
+  reviewId: number | null;
+  draft: ScanOnboardingDraft;
+}
 
 export interface ScanRequest {
   id: number;
@@ -86,14 +158,19 @@ export interface ScanRequest {
   identifier_value: string | null;
   confidence: number | null;
   needs_review: boolean;
+  outcome: ScanOutcome | null;
+  onboarding_draft?: ScanOnboardingDraft | null;
+  review_id?: number | null;
+  review_resolved?: boolean;
   created_at: string;
   created_by: number;
 }
 
-// Response of POST /api/v1/scanning/ — only scan_id + status, no result yet
+// Response of POST/api/v1/scanning/ — only scan_id + status, no result yet
 export interface StartScanResponse {
   scan_id: number;
   status: ScanStatus;
+  image_count?: number;
 }
 
 export interface ReviewQueueItem {
@@ -132,7 +209,7 @@ export interface ImsDirectoryUser {
   username: string;
   first_name: string;
   last_name: string;
-  ims_role: ImsRole | string | null; 
+  ims_role: ImsRole | string | null;
   is_active: boolean;
   organization_id: number;
   emp_id: string;
@@ -224,9 +301,11 @@ export interface Product {
 export interface ProductCreatePayload {
   name: string;
   sku: string;
-  category: number;
+  category?: number;        // id (wins over category_text when both are sent)
+  category_text?: string;   // plain name — backend creates-or-matches the category
   brand?: number | null;
-  unit: number;
+  unit?: number;            // id (wins over unit_text when both are sent)
+  unit_text?: string;       // plain name — backend creates-or-matches the unit
   cost_price: string;
   selling_price: string;
   reorder_level: string;
@@ -568,6 +647,7 @@ export type MainStackParamList = {
   MainTabs: undefined;
   ProductDetails: { productId: number };
   ProductForm: { productId?: number; barcode?: string };
+  ScanProductForm: { scanDraft: ScanFormDraft };
   OrderDetail: { orderId: number };
   OrderForm: undefined;
   Warehouses: undefined;
@@ -576,6 +656,7 @@ export type MainStackParamList = {
   Customers: undefined;
   CustomerForm: { customerId?: number };
   Scanner: undefined;
+  ScanReview: undefined;
   POForm: undefined;
   PODetail: { poId: number };
   Suppliers: undefined;

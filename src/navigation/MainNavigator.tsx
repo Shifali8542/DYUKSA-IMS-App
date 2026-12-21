@@ -22,6 +22,8 @@ import SettingsScreen from '../screens/Settings/Settings';
 import CustomersScreen from '../screens/Customers/Customers';
 import CustomerFormScreen from '../screens/CustomerForm/CustomerForm';
 import ScannerScreen from '../screens/Scanner/scanner';
+import ScanReviewScreen from '../screens/ScanReview/ScanReview';
+import ScanProductFormScreen from '../screens/ScanProductForm/ScanProductForm';
 import POFormScreen from '../screens/POForm/POForm';
 import PODetailScreen from '../screens/PODetail/PODetail';
 import SuppliersScreen from '../screens/Suppliers/Suppliers';
@@ -73,7 +75,7 @@ function DrawerContent({ closeDrawer, onLogout }: { closeDrawer: () => void; onL
   const { colors, spacing, fontSize, fontWeight, borderRadius } = useTheme();
   const insets = useSafeAreaInsets();
   const navigation = useNavigation<any>();
-  const { canManagePurchasing, canManageUsers } = usePermissions();
+  const { canManagePurchasing, canManageUsers, canScanProducts } = usePermissions();
 
   function navigateTo(screen: string, params?: Record<string, any>) {
     closeDrawer();
@@ -90,6 +92,7 @@ function DrawerContent({ closeDrawer, onLogout }: { closeDrawer: () => void; onL
     { label: 'Orders', icon: '📋', onPress: () => navigateTo('MainTabs', { screen: 'Orders' }) },
     { label: 'Invoices', icon: '🧾', onPress: () => navigateTo('Invoices') },
     { label: 'Invoice Settings', icon: '⚙️', onPress: () => navigateTo('InvoiceSettingsScreen') },
+    ...(canScanProducts ? [{ label: 'Scan Review', icon: '🔍', onPress: () => navigateTo('ScanReview') }] : []),
     { label: 'Dispatches', icon: '🚚', onPress: () => navigateTo('Dispatches') },
     { label: 'Warehouses', icon: '🏭', onPress: () => navigateTo('Warehouses') },
     ...(canManagePurchasing ? [{ label: 'Suppliers', icon: '🏢', onPress: () => navigateTo('Suppliers') }] : []),
@@ -303,6 +306,10 @@ function MainStack({ onLogout }: Props) {
       <Stack.Screen name="Scanner" options={{ headerShown: true, title: 'Barcode Scanner' }}>
         {(props: any) => <ScannerScreen {...props} />}
       </Stack.Screen>
+      <Stack.Screen name="ScanProductForm" options={{ headerShown: true, title: 'New Product' }}>
+        {(props: any) => <ScanProductFormScreen {...props} />}
+      </Stack.Screen>
+      <Stack.Screen name="ScanReview" component={ScanReviewScreen} options={{ headerShown: true, title: 'Scan Review' }} />
       <Stack.Screen name="CustomerForm" options={{ headerShown: true, title: 'Add Customer' }}>
         {(props: any) => <CustomerFormScreen {...props} />}
       </Stack.Screen>
