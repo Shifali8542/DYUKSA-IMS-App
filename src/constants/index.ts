@@ -82,11 +82,11 @@ export const SCAN_CONFIG = {
   // Photo capture (backend asked for 0.85–0.9 because OCR can't recover lost detail)     
   CAPTURE_QUALITY: 0.9,
   CAPTURE_RETRY_DELAY_MS: 300,
-   CAMERA_SWITCH_DELAY_MS:  300,
+  CAMERA_SWITCH_DELAY_MS: 300,
   // Live barcode → photo/OCR auto fallback
-  AUTO_FALLBACK_ENABLED:   false,  // false = after Start Scanning the user chooses Scan Now / Multi-angle (no automatic photo)
-  AUTO_FALLBACK_MS:        2500,
-  AUTO_RETRY_COOLDOWN_MS:  4000,   // backend asked for 3–5s between automatic calls
+  AUTO_FALLBACK_ENABLED: false,  // false = after Start Scanning the user chooses Scan Now / Multi-angle (no automatic photo)
+  AUTO_FALLBACK_MS: 2500,
+  AUTO_RETRY_COOLDOWN_MS: 4000,   // backend asked for 3–5s between automatic calls
   MAX_AUTO_ATTEMPTS: 3,
   // Review queue "pick a product" search
   PRODUCT_SEARCH_DEBOUNCE_MS: 300,
@@ -125,13 +125,13 @@ export type ScanLabelFieldKind = 'text' | 'number' | 'date';
 export interface ScanLabelFieldDef { key: string; label: string; kind: ScanLabelFieldKind; required: boolean; placeholder?: string }
 
 export const SCAN_LABEL_FIELDS: readonly ScanLabelFieldDef[] = [
-  { key: 'product_name',       label: 'Product name',       kind: 'text',   required: true,  placeholder: 'e.g. Nixe Tuna in Sunflower Oil' },
-  { key: 'category',           label: 'Category',           kind: 'text',   required: true,  placeholder: 'e.g. Canned Food' },
-  { key: 'unit',               label: 'Unit',               kind: 'text',   required: true,  placeholder: 'e.g. g, kg, ml, pcs' },
-  { key: 'net_quantity',       label: 'Net quantity',       kind: 'number', required: true,  placeholder: 'e.g. 150' },
-  { key: 'manufacturing_date', label: 'Manufacturing date', kind: 'date',   required: true,  placeholder: 'DD/MM/YYYY' },
+  { key: 'product_name', label: 'Product name', kind: 'text', required: true, placeholder: 'e.g. Nixe Tuna in Sunflower Oil' },
+  { key: 'category', label: 'Category', kind: 'text', required: true, placeholder: 'e.g. Canned Food' },
+  { key: 'unit', label: 'Unit', kind: 'text', required: true, placeholder: 'e.g. g, kg, ml, pcs' },
+  { key: 'net_quantity', label: 'Net quantity', kind: 'number', required: true, placeholder: 'e.g. 150' },
+  { key: 'manufacturing_date', label: 'Manufacturing date', kind: 'date', required: true, placeholder: 'DD/MM/YYYY' },
   { key: 'expiry_date', label: 'Expiry date', kind: 'date', required: true, placeholder: 'DD/MM/YYYY' },
-  { key: 'batch', label: 'Batch / Lot no.', kind: 'text', required: true, placeholder: 'e.g. L2345' },
+  { key: 'batch', label: 'Batch / Lot no.', kind: 'text', required: false, placeholder: 'e.g. L2345' },
   { key: 'gtin', label: 'GTIN', kind: 'text', required: false },
   { key: 'barcode_raw', label: 'Barcode', kind: 'text', required: false },
   { key: 'brand', label: 'Brand', kind: 'text', required: false },
@@ -143,6 +143,12 @@ export const SCAN_LABEL_FIELDS: readonly ScanLabelFieldDef[] = [
   { key: 'manufacturer', label: 'Manufacturer', kind: 'text', required: false },
   { key: 'variant', label: 'Variant', kind: 'text', required: false },
 ] as const;
+
+// ── Fields that only apply to perishable / batch-tracked products (hidden when the toggle is OFF).
+// manufacturing_date and expiry_date are required only while the toggle is ON; batch is always optional.
+export const SCAN_BATCH_FIELD_KEYS: readonly string[] = ['manufacturing_date', 'expiry_date', 'batch'];
+export const SCAN_BATCH_REQUIRED_KEYS: readonly string[] = ['manufacturing_date', 'expiry_date'];
+
 
 // ── Unit spellings the scan may return → the symbol used in the Unit dropdown (key: lower-case, letters/digits only)
 export const SCAN_UNIT_ALIASES: Record<string, string> = {

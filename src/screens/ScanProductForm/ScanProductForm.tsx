@@ -1,3 +1,4 @@
+
 import React, { useEffect } from 'react';
 import { View, ScrollView, Alert, KeyboardAvoidingView, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
@@ -8,6 +9,7 @@ import Button from '../../components/Button/Button';
 import Loader from '../../components/Loader/Loader';
 import ScanDraftNotice from './components/ScanDraftNotice';
 import ScanLabelFields from './components/ScanLabelFields';
+import ScanBatchToggle from './components/ScanBatchToggle';
 import type { MainStackParamList } from '../../types';
 
 type Props = NativeStackScreenProps<MainStackParamList, 'ScanProductForm'>;
@@ -17,7 +19,7 @@ export default function ScanProductFormScreen({ route, navigation }: Props) {
   const { scanDraft } = route.params;
   const { colors, spacing } = useTheme();
   const {
-    form, setField, errors, reviewFields,
+    form, setField, isBatchTracked, toggleBatchTracked, errors, reviewFields,
     loading, saving, saved, onboardError, handleSave,
   } = useScanProductForm(scanDraft);
 
@@ -41,10 +43,12 @@ export default function ScanProductFormScreen({ route, navigation }: Props) {
           showsVerticalScrollIndicator={false}
         >
           <ScanDraftNotice reviewFields={reviewFields} />
+          <ScanBatchToggle value={isBatchTracked} onChange={toggleBatchTracked} />
           <ScanLabelFields
             form={form}
             errors={errors}
             reviewFields={reviewFields}
+            isBatchTracked={isBatchTracked}
             onChange={setField}
           />
         </ScrollView>

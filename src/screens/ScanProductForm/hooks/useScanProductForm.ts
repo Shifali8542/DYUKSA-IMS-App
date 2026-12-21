@@ -3,7 +3,8 @@ import { Alert } from 'react-native';
 import { ProductApi, BrandApi, ScanningApi } from '../../../api/api';
 import { parseBackendError } from '../../../utils/parseError';
 import {
-  buildOnboardLabels, buildProductPayload, draftToLabelForm, validateLabelForm,
+  buildOnboardLabels, buildProductPayload, defaultBatchTracked, describeOnboardError, draftToLabelForm,
+  extractProductId, missingOnboardLabels, validateLabelForm,
   type ScanLabelErrors, type ScanLabelForm, type ScanLabelKey,
 } from '../../../utils/scanOnboarding';
 import { SCAN_LABEL_FIELDS } from '../../../constants';
@@ -11,13 +12,11 @@ import type { Brand, ScanFormDraft } from '../../../types';
 
 const LABEL_KEYS = new Set<string>(SCAN_LABEL_FIELDS.map((f) => f.key));
 
-/**
- * State + submit for the scan "add product" form (the 17 label fields):
- * load dropdowns → pre-fill from the draft → validate → create product → link scan → POST /scanning/:id/onboard/.
- */
+
 export function useScanProductForm(scanDraft: ScanFormDraft) {
   const { draft, scanId, reviewId } = scanDraft;
   const [form, setForm] = useState<ScanLabelForm>(() => draftToLabelForm(draft));
+  const [isBatchTracked, setIsBatchTracked] = useState<boolean>(() => defaultBatchTracked(draft));
   const [errors, setErrors] = useState<ScanLabelErrors>({});
   const [brands, setBrands] = useState<Brand[]>([]);
   const [loading, setLoading] = useState(true);
@@ -46,8 +45,14 @@ export function useScanProductForm(scanDraft: ScanFormDraft) {
     setErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev));
   }, []);
 
+  // Flipping the toggle clears errors of the fields it shows/hides
+  const toggleBatchTracked = useCallback((v: boolean) => {
+    setIsBatchTracked(v);
+    setErrors((prev) => ({ ...prev, manufacturing_date: undefined, expiry_date: undefined, batch: undefined }));
+  }, []);
+
   async function handleSave(): Promise<boolean> {
-    const e = validateLabelForm(form);
+    const e = validateLabelForm(form, isBatchTracked);
     setErrors(e);
     if (Object.keys(e).length > 0) {
       Alert.alert('Missing Fields', Object.values(e).filter(Boolean).join('\n'));
@@ -60,20 +65,25 @@ export function useScanProductForm(scanDraft: ScanFormDraft) {
 
       // Opened from an on-device barcode scan: there is no backend scan to link or onboard.
       if (scanId != null) {
-        // Close the scan's review item (backend-recommended) — best effort
         try {
           const rid = await ScanningApi.findReviewIdForScan({ id: scanId, review_id: reviewId });
-          if (rid) await ScanningApi.resolveReview(rid, { product_id: product.id });
+          if (rid) await ScanningApi.resolveReview(rid, { product_id: extractProductId(product) ?? product.id });
         } catch (err: any) {
           console.warn('[ScanProductForm] could not link scan to product:', err?.response?.status, err?.message);
         }
 
         // Save the final labels + image for the training dataset — the product is already created, so don't fail the save
         try {
-          await ScanningApi.onboardScan(scanId, { product_id: product.id, labels: buildOnboardLabels(form) });
+          const productId = extractProductId(product);
+          if (productId == null) throw new Error('Could not read the new product id from the create-product response');
+          const labels = buildOnboardLabels(form, isBatchTracked);
+          const blank = missingOnboardLabels(labels);
+          if (blank.length) throw new Error(`These fields are required: ${blank.join(', ')}`);
+          await ScanningApi.onboardScan(scanId, { product_id: productId, is_batch_tracked: isBatchTracked, labels });
         } catch (err: any) {
-          console.warn('[ScanProductForm] onboard failed:', err?.response?.status, err?.response?.data ?? err?.message);
-          setOnboardError(parseBackendError(err));
+          // Log the full 400 body — it names the exact cause (PRODUCT_NOT_FOUND vs "These fields are required: ...")
+          console.warn('[ScanProductForm] onboard failed:', err?.response?.status, JSON.stringify(err?.response?.data ?? err?.message));
+          setOnboardError(describeOnboardError(err));
         }
       }
 
@@ -87,5 +97,5 @@ export function useScanProductForm(scanDraft: ScanFormDraft) {
     }
   }
 
-  return { form, setField, errors, reviewFields, loading, saving, saved, onboardError, handleSave };
+  return { form, setField, isBatchTracked, toggleBatchTracked, errors, reviewFields, loading, saving, saved, onboardError, handleSave };
 }

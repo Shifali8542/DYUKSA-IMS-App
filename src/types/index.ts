@@ -104,23 +104,23 @@ export interface ScanOnboardingDraft {
 }
 
 // The 17 final label values sent to POST /api/v1/scanning/:id/onboard/ (dataset ground truth).
-// Every key must be present; unknown values are null. Dates are YYYY-MM-DD, numbers are strings.
+// Every key must be present. The backend rejects null, so unknown values are "" (empty string). Dates are YYYY-MM-DD, numbers are strings.
 export interface ScanOnboardLabels {
-  gtin: string | null;
-  barcode_raw: string | null;
-  sku: string | null;
-  internal_code: string | null;
+  gtin: string;
+  barcode_raw: string;
+  sku: string;
+  internal_code: string;
   product_name: string;
-  brand: string | null;
-  manufacturer: string | null;
+  brand: string;
+  manufacturer: string;
   category: string;
-  variant: string | null;
+  variant: string;
   net_quantity: string;
   unit: string;
-  pack_size: string | null;
-  mrp: string | null;
-  currency: string | null;
-  manufacturing_date: string;
+  pack_size: string;
+  mrp: string;
+  currency: string;
+  manufacturing_date: string; 
   expiry_date: string;
   batch: string;
 }
@@ -130,6 +130,7 @@ export interface ScanUploadFile { uri: string; name: string; type: string }
 
 export interface ScanOnboardPayload {
   product_id: number;
+  is_batch_tracked: boolean;  
   labels: ScanOnboardLabels;
 }
 
