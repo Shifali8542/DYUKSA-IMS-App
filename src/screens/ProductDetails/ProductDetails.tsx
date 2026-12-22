@@ -8,11 +8,11 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack';
 import { useTheme } from '../../theme/ThemeContext';
 import { usePermissions } from '../../hooks/usePermissions';
 import { useProductDetails } from './hooks/useProductDetails';
-import { ProductApi, imsClient } from '../../api/api';
-import { tokenStorage } from '../../utils/tokenStorage';
+import { ProductApi } from '../../api/api';
 import { useStockAdjust } from './hooks/useStockAdjust';
 import StockAdjustModal from './components/StockAdjustModal';
 import ProductImageGallery from './components/ProductImageGallery';
+import ScanImageViewer from '../ScanProductForm/components/ScanImageViewer';
 import Loader from '../../components/Loader/Loader';
 import ErrorState from '../../components/ErrorState/ErrorState';
 import Badge from '../../components/Badge/Badge';
@@ -37,6 +37,7 @@ export default function ProductDetailsScreen({ route, navigation }: Props) {
   const { product, stockLevels, images, movements, movementsLoading, batches, loading, error, refresh, refreshSilently } = useProductDetails(productId);
   const adjust = useStockAdjust(productId);
   const [, setDeleting] = useState(false);
+  const [heroViewerOpen, setHeroViewerOpen] = useState(false);   // small photo next to the name → zoomable viewer
 
   function handleDelete() {
     Alert.alert(
@@ -89,6 +90,9 @@ export default function ProductDetailsScreen({ route, navigation }: Props) {
   if (!product) return null;
 
   const isLow = parseFloat(product.available_stock ?? '0') <= parseFloat(product.reorder_level ?? '0');
+  // GTIN: the backend's own field when it sends one, otherwise the barcode if it is a GTIN-length number (8/12/13/14 digits)
+  const gtinField = (product as typeof product & { gtin?: string | null }).gtin;
+  const gtin = gtinField || (product.barcode && /^(\d{8}|\d{12,14})$/.test(product.barcode) ? product.barcode : '—');
 
   function Row({ label, value }: { label: string; value: string | number }) {
     return (
@@ -152,11 +156,13 @@ export default function ProductDetailsScreen({ route, navigation }: Props) {
         <Card style={{ marginBottom: spacing.base }}>
           <View style={styles.hero}>
             {images.length > 0 && images[0].image_url ? (
-              <Image
-                source={{ uri: images[0].image_url }}
-                style={{ width: 72, height: 72, borderRadius: borderRadius.md }}
-                resizeMode="cover"
-              />
+              <TouchableOpacity onPress={() => setHeroViewerOpen(true)} activeOpacity={0.85} accessibilityLabel="Open photo">
+                <Image
+                  source={{ uri: images[0].image_url }}
+                  style={{ width: 72, height: 72, borderRadius: borderRadius.md }}
+                  resizeMode="cover"
+                />
+              </TouchableOpacity>
             ) : (
               <View style={[styles.avatar, { backgroundColor: colors.primaryLight, borderRadius: borderRadius.md }]}>
                 <Text style={{ fontSize: 32 }}>📦</Text>
@@ -307,115 +313,6 @@ export default function ProductDetailsScreen({ route, navigation }: Props) {
           </Card>
         )}
 
-        {/* Barcode & Label */}
-        <Card style={{ marginBottom: spacing.base }}>
-          <Text style={{ color: colors.textPrimary, fontSize: fontSize.md, fontWeight: fontWeight.semibold, marginBottom: spacing.base }}>
-            Barcode & Label
-          </Text>
-
-          {product.barcode ? (
-            <View style={{ alignItems: 'center', marginBottom: spacing.base }}>
-              <View style={{
-                backgroundColor: '#fff', borderRadius: borderRadius.md, padding: spacing.base,
-                borderWidth: 1, borderColor: colors.border, width: '100%', alignItems: 'center',
-              }}>
-                <Text style={{ fontSize: 11, color: colors.textSecondary, textTransform: 'uppercase', letterSpacing: 0.5, marginBottom: 4 }}>
-                  Barcode
-                </Text>
-                <Text style={{ fontSize: 22, fontFamily: 'Courier', letterSpacing: 3, color: colors.textPrimary, fontWeight: fontWeight.bold }}>
-                  {product.barcode}
-                </Text>
-              </View>
-            </View>
-          ) : (
-            <View style={{ alignItems: 'center', marginBottom: spacing.base }}>
-              <Text style={{ color: colors.textSecondary, fontSize: fontSize.xs, marginBottom: spacing.sm }}>
-                No barcode assigned
-              </Text>
-              {canEditProducts && (
-                <TouchableOpacity
-                  onPress={async () => {
-                    try {
-                      const res = await ProductApi.generateBarcode(product.id);
-                      Alert.alert('Barcode Generated', `Barcode: ${res.barcode}`);
-                      refresh();
-                    } catch (e: any) {
-                      Alert.alert('Error', 'Failed to generate barcode.');
-                    }
-                  }}
-                  style={{
-                    backgroundColor: colors.primary, borderRadius: borderRadius.md,
-                    paddingHorizontal: spacing.lg, paddingVertical: spacing.sm,
-                  }}
-                >
-                  <Text style={{ color: colors.textInverse, fontSize: fontSize.xs, fontWeight: fontWeight.semibold }}>
-                    Generate Barcode
-                  </Text>
-                </TouchableOpacity>
-              )}
-            </View>
-          )}
-
-          {/* Label actions */}
-          <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-            <TouchableOpacity
-              onPress={async () => {
-                const accessToken = await tokenStorage.getAccessToken();
-                const baseURL = imsClient.defaults.baseURL ?? '';
-                const url = `${baseURL}/api/v1/products/${product.id}/barcode-label/?size=standard`;
-
-                try {
-                  const resp = await fetch(url, {
-                    headers: { Authorization: `Bearer ${accessToken ?? ''}` },
-                  });
-                  const html = await resp.text();
-                  const { printAsync } = await import('expo-print');
-                  await printAsync({ html });
-                } catch {
-                  Alert.alert('Error', 'Failed to print label.');
-                }
-              }}
-              style={{
-                flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-                backgroundColor: colors.surfaceSecondary, borderRadius: borderRadius.md,
-                paddingVertical: spacing.sm, borderWidth: 1, borderColor: colors.border,
-              }}
-            >
-              <Text style={{ fontSize: 14 }}>🏷️</Text>
-              <Text style={{ color: colors.textPrimary, fontSize: fontSize.xs, fontWeight: fontWeight.semibold }}>Print Label</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              onPress={async () => {
-                const accessToken = await tokenStorage.getAccessToken();
-                const baseURL = imsClient.defaults.baseURL ?? '';
-                const url = `${baseURL}/api/v1/products/${product.id}/barcode-label/?size=sheet`;
-
-                try {
-                  const resp = await fetch(url, {
-                    headers: { Authorization: `Bearer ${accessToken ?? ''}` },
-                  });
-                  const html = await resp.text();
-                  const { printToFileAsync } = await import('expo-print');
-                  const { shareAsync } = await import('expo-sharing');
-                  const { uri } = await printToFileAsync({ html });
-                  await shareAsync(uri, { mimeType: 'application/pdf', dialogTitle: 'Share Label Sheet' });
-                } catch {
-                  Alert.alert('Error', 'Failed to generate label sheet.');
-                }
-              }}
-              style={{
-                flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6,
-                backgroundColor: colors.surfaceSecondary, borderRadius: borderRadius.md,
-                paddingVertical: spacing.sm, borderWidth: 1, borderColor: colors.border,
-              }}
-            >
-              <Text style={{ fontSize: 14 }}>📄</Text>
-              <Text style={{ color: colors.textPrimary, fontSize: fontSize.xs, fontWeight: fontWeight.semibold }}>Label Sheet</Text>
-            </TouchableOpacity>
-          </View>
-        </Card>
-
         {/* Product Details */}
         <Card style={{ marginBottom: spacing.base }}>
           <Text style={{ color: colors.textPrimary, fontSize: fontSize.md, fontWeight: fontWeight.semibold, marginBottom: spacing.sm }}>
@@ -424,6 +321,8 @@ export default function ProductDetailsScreen({ route, navigation }: Props) {
           <Row label="Category" value={product.category_name ?? '—'} />
           <Row label="Brand" value={product.brand_name ?? '—'} />
           <Row label="Unit" value={product.unit_symbol ?? String(product.unit)} />
+          <Row label="Barcode" value={product.barcode || '—'} />
+          <Row label="GTIN" value={gtin} />
           <Row label="Cost Price" value={`₹${product.cost_price}`} />
           <Row label="Selling Price" value={`₹${product.selling_price}`} />
           <Row label="Tax Rate" value={`${product.tax_rate ?? '0'}%`} />
@@ -522,6 +421,9 @@ export default function ProductDetailsScreen({ route, navigation }: Props) {
           )}
         </Card>
       </ScrollView>
+
+      {/* Zoomable viewer for the small photo next to the name */}
+      <ScanImageViewer images={images.map((i) => i.image_url).filter(Boolean)} startIndex={0} visible={heroViewerOpen} onClose={() => setHeroViewerOpen(false)} />
 
       {/* Stock Adjustment Modal */}
       <StockAdjustModal adjust={adjust} />

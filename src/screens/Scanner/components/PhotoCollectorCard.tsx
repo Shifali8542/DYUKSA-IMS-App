@@ -1,9 +1,10 @@
-import React from 'react';
-import { View, Text, Image, ScrollView } from 'react-native';
+import React, { useState } from 'react';
+import { View, Text, Image, ScrollView, TouchableOpacity } from 'react-native';
 import { styles } from '../scanner.styles';
 import { useTheme } from '../../../theme/ThemeContext';
 import Button from '../../../components/Button/Button';
 import { SCAN_CONFIG } from '../../../constants';
+import ScanImageViewer from '../../ScanProductForm/components/ScanImageViewer';
 
 interface Props {
   photos: string[];
@@ -19,6 +20,7 @@ export default function PhotoCollectorCard({ photos, onTakePhoto, onPickFromGall
   const { colors, spacing, fontSize, fontWeight, borderRadius } = useTheme();
   const max = SCAN_CONFIG.MAX_SCAN_PHOTOS;
   const full = photos.length >= max;
+  const [viewIndex, setViewIndex] = useState<number | null>(null);   // photo opened full screen (zoomable)
 
   return (
     <View style={[styles.resultCard, { backgroundColor: colors.surface, padding: spacing.lg }]}>
@@ -34,7 +36,9 @@ export default function PhotoCollectorCard({ photos, onTakePhoto, onPickFromGall
       {photos.length > 0 && (
         <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ marginTop: spacing.sm }}>
           {photos.map((uri, i) => (
-            <Image key={`${uri}_${i}`} source={{ uri }} style={{ width: 56, height: 56, borderRadius: borderRadius.sm, marginRight: spacing.sm }} />
+            <TouchableOpacity key={`${uri}_${i}`} onPress={() => setViewIndex(i)} activeOpacity={0.8} accessibilityLabel="Open photo">
+              <Image source={{ uri }} style={{ width: 56, height: 56, borderRadius: borderRadius.sm, marginRight: spacing.sm }} />
+            </TouchableOpacity>
           ))}
         </ScrollView>
       )}
@@ -54,6 +58,8 @@ export default function PhotoCollectorCard({ photos, onTakePhoto, onPickFromGall
           style={{ flex: 1 }}
         />
       </View>
+
+      <ScanImageViewer images={photos} startIndex={viewIndex ?? 0} visible={viewIndex !== null} onClose={() => setViewIndex(null)} />
     </View>
   );
 }
