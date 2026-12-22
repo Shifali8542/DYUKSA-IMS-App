@@ -13,6 +13,10 @@ import type { Brand, ScanFormDraft } from '../../../types';
 
 const LABEL_KEYS = new Set<string>(SCAN_LABEL_FIELDS.map((f) => f.key));
 
+/**
+ * State + submit for the scan "add product" form (the 17 label fields):
+ * load dropdowns → pre-fill from the draft → validate → create product → link scan → POST /scanning/:id/onboard/.
+ */
 export function useScanProductForm(scanDraft: ScanFormDraft) {
   const { draft, scanId, reviewId, images = [] } = scanDraft;
   const [form, setForm] = useState<ScanLabelForm>(() => draftToLabelForm(draft));
@@ -56,6 +60,57 @@ export function useScanProductForm(scanDraft: ScanFormDraft) {
     setErrors((prev) => ({ ...prev, manufacturing_date: undefined, expiry_date: undefined, batch: undefined }));
   }, []);
 
+  /**
+   * Slow follow-up work after the product is created — runs while the user is already back on the previous screen:
+   * attach the scan photo(s), link the scan review, send the labels for the training dataset.
+   * Problems are collected and shown in one alert at the end (the product itself is already saved).
+   */
+  async function finishInBackground(product: any): Promise<void> {
+    const problems: string[] = [];
+    const newId = extractProductId(product) ?? product.id;
+    const snapshotForm = form;
+    const snapshotBatch = isBatchTracked;
+
+    if (images.length > 0 && newId) {
+      try {
+        const failed = await uploadProductImages(newId, images, true);
+        if (failed > 0) problems.push(`${failed} of ${images.length} photo(s) could not be attached to the product.`);
+      } catch (err: any) {
+        problems.push('The photo(s) could not be attached to the product.');
+        console.warn('[ScanProductForm] photo upload failed:', err?.message);
+      }
+    }
+
+    // Opened from an on-device barcode scan: there is no backend scan to link or onboard.
+    if (scanId != null) {
+      // Close the scan's review item (backend-recommended) — best effort
+      try {
+        const rid = await ScanningApi.findReviewIdForScan({ id: scanId, review_id: reviewId });
+        if (rid) await ScanningApi.resolveReview(rid, { product_id: newId });
+      } catch (err: any) {
+        console.warn('[ScanProductForm] could not link scan to product:', err?.response?.status, err?.message);
+      }
+
+      // Save the final labels + image for the training dataset
+      try {
+        const productId = extractProductId(product);
+        if (productId == null) throw new Error('Could not read the new product id from the create-product response');
+        const labels = buildOnboardLabels(snapshotForm, snapshotBatch);
+        const blank = missingOnboardLabels(labels);
+        if (blank.length) throw new Error(`These fields are required: ${blank.join(', ')}`);
+        await ScanningApi.onboardScan(scanId, { product_id: productId, is_batch_tracked: snapshotBatch, labels });
+      } catch (err: any) {
+        // Log the full 400 body — it names the exact cause (PRODUCT_NOT_FOUND vs "These fields are required: ...")
+        console.warn('[ScanProductForm] onboard failed:', err?.response?.status, JSON.stringify(err?.response?.data ?? err?.message));
+        problems.push(`The label details could not be sent for training (${describeOnboardError(err)}).`);
+      }
+    }
+
+    if (problems.length > 0) {
+      Alert.alert('Product saved', `The product was created, but:\n\n${problems.join('\n')}`);
+    }
+  }
+
   async function handleSave(): Promise<boolean> {
     const e = validateLabelForm(form, isBatchTracked);
     setErrors(e);
@@ -68,36 +123,8 @@ export function useScanProductForm(scanDraft: ScanFormDraft) {
     try {
       const product = await ProductApi.createProduct(buildProductPayload(form, brands));
 
-      // Attach the scan photo(s) to the product so they show on Product Details (best effort)
-      const newId = extractProductId(product) ?? product.id;
-      if (images.length > 0 && newId) {
-        const failed = await uploadProductImages(newId, images, true);
-        if (failed > 0) setPhotoWarning(`${failed} of ${images.length} photo(s) could not be attached to the product.`);
-      }
-
-      // Opened from an on-device barcode scan: there is no backend scan to link or onboard.
-      if (scanId != null) {
-        try {
-          const rid = await ScanningApi.findReviewIdForScan({ id: scanId, review_id: reviewId });
-          if (rid) await ScanningApi.resolveReview(rid, { product_id: extractProductId(product) ?? product.id });
-        } catch (err: any) {
-          console.warn('[ScanProductForm] could not link scan to product:', err?.response?.status, err?.message);
-        }
-
-        // Save the final labels + image for the training dataset — the product is already created, so don't fail the save
-        try {
-          const productId = extractProductId(product);
-          if (productId == null) throw new Error('Could not read the new product id from the create-product response');
-          const labels = buildOnboardLabels(form, isBatchTracked);
-          const blank = missingOnboardLabels(labels);
-          if (blank.length) throw new Error(`These fields are required: ${blank.join(', ')}`);
-          await ScanningApi.onboardScan(scanId, { product_id: productId, is_batch_tracked: isBatchTracked, labels });
-        } catch (err: any) {
-          // Log the full 400 body — it names the exact cause (PRODUCT_NOT_FOUND vs "These fields are required: ...")
-          console.warn('[ScanProductForm] onboard failed:', err?.response?.status, JSON.stringify(err?.response?.data ?? err?.message));
-          setOnboardError(describeOnboardError(err));
-        }
-      }
+      // The product exists now → show success straight away; photos, scan link and dataset call finish in the background.
+      void finishInBackground(product);
 
       setSaved(true);
       return true;

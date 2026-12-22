@@ -15,12 +15,12 @@ interface Props {
   onCancel: () => void;
 }
 
-/** Multi-angle scan: add several photos of one product (front, back, side…) and send them together. */
+// Multi-angle scan: 
 export default function PhotoCollectorCard({ photos, onTakePhoto, onPickFromGallery, onRemoveLast, onSubmit, onCancel }: Props) {
   const { colors, spacing, fontSize, fontWeight, borderRadius } = useTheme();
   const max = SCAN_CONFIG.MAX_SCAN_PHOTOS;
   const full = photos.length >= max;
-  const [viewIndex, setViewIndex] = useState<number | null>(null);   // photo opened full screen (zoomable)
+  const [viewIndex, setViewIndex] = useState<number | null>(null);   
 
   return (
     <View style={[styles.resultCard, { backgroundColor: colors.surface, padding: spacing.lg }]}>

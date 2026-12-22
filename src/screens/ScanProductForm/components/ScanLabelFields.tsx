@@ -17,12 +17,14 @@ interface Props {
   isBatchTracked: boolean;
   /** Overrides which fields show the * (and count as required). Default: the scan rules (SCAN_LABEL_FIELDS). */
   requiredKeys?: readonly string[];
+  /** When set, only this section is rendered (used by the tabbed scan form). */
+  sectionId?: string;
   onToggleBatchTracked: (v: boolean) => void;
   onChange: <K extends ScanLabelKey>(key: K, value: ScanLabelForm[K]) => void;
 }
 
 /** Renders the 17 label fields grouped into sections (layout comes from SCAN_LABEL_SECTIONS). */
-export default function ScanLabelFields({ form, errors, reviewFields, isBatchTracked, requiredKeys, onToggleBatchTracked, onChange }: Props) {
+export default function ScanLabelFields({ form, errors, reviewFields, isBatchTracked, requiredKeys, sectionId, onToggleBatchTracked, onChange }: Props) {
   const { spacing } = useTheme();
   const isReq = (key: string) => (requiredKeys ? requiredKeys.includes(key) && isFieldVisible(key, isBatchTracked) : isFieldRequired(key, isBatchTracked));
   const defs = useMemo(() => new Map(SCAN_LABEL_FIELDS.map((f) => [f.key, f])), []);
@@ -49,7 +51,7 @@ export default function ScanLabelFields({ form, errors, reviewFields, isBatchTra
 
   return (
     <>
-      {SCAN_LABEL_SECTIONS.map((section) => {
+      {SCAN_LABEL_SECTIONS.filter((s) => !sectionId || s.id === sectionId).map((section) => {
         const keys = section.rows.flat().filter((k) => isFieldVisible(k, isBatchTracked));
         const required = keys.filter(isReq);
         const status = required.length
@@ -61,7 +63,7 @@ export default function ScanLabelFields({ form, errors, reviewFields, isBatchTra
           <FormSection
             key={section.id}
             title={section.title} icon={section.icon} status={status}
-            collapsible={section.collapsible} defaultOpen={!section.collapsible || hasValue}
+            collapsible={!sectionId && section.collapsible} defaultOpen={!!sectionId || !section.collapsible || hasValue}
           >
             {section.batch && <ScanBatchToggle value={isBatchTracked} onChange={onToggleBatchTracked} />}
             {section.rows.map((row) => {

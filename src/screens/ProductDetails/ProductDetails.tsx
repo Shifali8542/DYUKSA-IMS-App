@@ -11,7 +11,7 @@ import { useProductDetails } from './hooks/useProductDetails';
 import { ProductApi } from '../../api/api';
 import { useStockAdjust } from './hooks/useStockAdjust';
 import StockAdjustModal from './components/StockAdjustModal';
-import ProductImageGallery from './components/ProductImageGallery';
+import CollapsibleCard from './components/CollapsibleCard';
 import ScanImageViewer from '../ScanProductForm/components/ScanImageViewer';
 import Loader from '../../components/Loader/Loader';
 import ErrorState from '../../components/ErrorState/ErrorState';
@@ -94,6 +94,9 @@ export default function ProductDetailsScreen({ route, navigation }: Props) {
   const gtinField = (product as typeof product & { gtin?: string | null }).gtin;
   const gtin = gtinField || (product.barcode && /^(\d{8}|\d{12,14})$/.test(product.barcode) ? product.barcode : '—');
 
+  // Open the Batches card by itself when something is expired or about to expire
+  const batchAlert = batches.some((b: any) => b.is_expired || (b.days_until_expiry !== null && b.days_until_expiry <= 30));
+
   function Row({ label, value }: { label: string; value: string | number }) {
     return (
       <View style={[styles.row, { borderBottomColor: colors.border, paddingVertical: spacing.sm }]}>
@@ -104,53 +107,8 @@ export default function ProductDetailsScreen({ route, navigation }: Props) {
   }
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
-      <ScrollView contentContainerStyle={{ padding: spacing.base }}>
-
-        {/* Product photos (big picture + thumbnails, tap to zoom) */}
-        <ProductImageGallery urls={images.map((i) => i.image_url).filter(Boolean)} />
-
-        {/* Action Buttons (role-gated) */}
-        {(canEditProducts || canAdjustStock || canDeleteProducts) && (
-          <View style={{ flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.base }}>
-            {canEditProducts && (
-              <TouchableOpacity
-                onPress={() => navigation.navigate('ProductEdit', { productId: product.id })}
-                style={{
-                  flex: 1, alignItems: 'center', justifyContent: 'center',
-                  backgroundColor: colors.primary, borderRadius: borderRadius.md,
-                  paddingVertical: spacing.md,
-                }}
-              >
-                <Text style={{ color: colors.textInverse, fontSize: fontSize.sm, fontWeight: fontWeight.semibold }}>Edit</Text>
-              </TouchableOpacity>
-            )}
-            {canAdjustStock && (
-              <TouchableOpacity
-                onPress={() => adjust.open()}
-                style={{
-                  flex: 1, alignItems: 'center', justifyContent: 'center',
-                  backgroundColor: colors.success, borderRadius: borderRadius.md,
-                  paddingVertical: spacing.md,
-                }}
-              >
-                <Text style={{ color: colors.textInverse, fontSize: fontSize.sm, fontWeight: fontWeight.semibold }}>Adjust Stock</Text>
-              </TouchableOpacity>
-            )}
-            {canDeleteProducts && (
-              <TouchableOpacity
-                onPress={() => handleDelete()}
-                style={{
-                  flex: 1, alignItems: 'center', justifyContent: 'center',
-                  backgroundColor: colors.danger, borderRadius: borderRadius.md,
-                  paddingVertical: spacing.md,
-                }}
-              >
-                <Text style={{ color: colors.textInverse, fontSize: fontSize.sm, fontWeight: fontWeight.semibold }}>Delete</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-        )}
+    <SafeAreaView edges={['left', 'right', 'bottom']} style={[styles.safe, { backgroundColor: colors.background }]}>
+      <ScrollView style={{ flex: 1 }} contentContainerStyle={{ paddingHorizontal: spacing.base, paddingTop: spacing.md, paddingBottom: spacing.base }}>
 
         {/* Hero */}
         <Card style={{ marginBottom: spacing.base }}>
@@ -159,7 +117,7 @@ export default function ProductDetailsScreen({ route, navigation }: Props) {
               <TouchableOpacity onPress={() => setHeroViewerOpen(true)} activeOpacity={0.85} accessibilityLabel="Open photo">
                 <Image
                   source={{ uri: images[0].image_url }}
-                  style={{ width: 72, height: 72, borderRadius: borderRadius.md }}
+                  style={{ width: 84, height: 84, borderRadius: borderRadius.md }}
                   resizeMode="cover"
                 />
               </TouchableOpacity>
@@ -179,25 +137,35 @@ export default function ProductDetailsScreen({ route, navigation }: Props) {
           </View>
         </Card>
 
-        {/* Stock Summary */}
+        {/* Key numbers */}
+        <View style={{ flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.base }}>
+          {[
+            { label: 'In stock', value: fmtQty(product.available_stock), color: isLow ? colors.danger : colors.success },
+            { label: 'Reorder at', value: fmtQty(product.reorder_level), color: colors.warning },
+            { label: 'Selling price', value: `₹${product.selling_price}`, color: colors.textPrimary },
+          ].map((st) => (
+            <Card key={st.label} style={{ flex: 1 }} padding={spacing.md}>
+              <Text style={{ color: colors.textSecondary, fontSize: fontSize.xs }}>{st.label}</Text>
+              <Text numberOfLines={1} adjustsFontSizeToFit style={{ color: st.color, fontSize: fontSize.xl, fontWeight: fontWeight.bold, marginTop: 2 }}>{st.value}</Text>
+            </Card>
+          ))}
+        </View>
+
+        {/* Product Details */}
         <Card style={{ marginBottom: spacing.base }}>
-          <Text style={{ color: colors.textPrimary, fontSize: fontSize.md, fontWeight: fontWeight.semibold, marginBottom: spacing.base }}>
-            Stock Summary
+          <Text style={{ color: colors.textPrimary, fontSize: fontSize.md, fontWeight: fontWeight.semibold, marginBottom: spacing.sm }}>
+            Product Details
           </Text>
-          <View style={{ flexDirection: 'row', gap: spacing.sm }}>
-            <View style={{ flex: 1, backgroundColor: colors.surfaceSecondary, borderRadius: borderRadius.md, padding: spacing.base, alignItems: 'center' }}>
-              <Text style={{ color: isLow ? colors.danger : colors.success, fontSize: fontSize.xl, fontWeight: fontWeight.bold }}>
-                {fmtQty(product.available_stock)}
-              </Text>
-              <Text style={{ color: colors.textSecondary, fontSize: fontSize.xs, marginTop: 2 }}>Available</Text>
-            </View>
-            <View style={{ flex: 1, backgroundColor: colors.surfaceSecondary, borderRadius: borderRadius.md, padding: spacing.base, alignItems: 'center' }}>
-              <Text style={{ color: colors.warning, fontSize: fontSize.xl, fontWeight: fontWeight.bold }}>
-                {fmtQty(product.reorder_level)}
-              </Text>
-              <Text style={{ color: colors.textSecondary, fontSize: fontSize.xs, marginTop: 2 }}>Reorder Level</Text>
-            </View>
-          </View>
+          <Row label="Category" value={product.category_name ?? '—'} />
+          <Row label="Brand" value={product.brand_name ?? '—'} />
+          <Row label="Unit" value={product.unit_symbol ?? String(product.unit)} />
+          <Row label="Barcode" value={product.barcode || '—'} />
+          <Row label="GTIN" value={gtin} />
+          <Row label="Cost Price" value={`₹${product.cost_price}`} />
+          <Row label="Selling Price" value={`₹${product.selling_price}`} />
+          <Row label="Tax Rate" value={`${product.tax_rate ?? '0'}%`} />
+          <Row label="Reorder Level" value={product.reorder_level} />
+          <Row label="Last Updated" value={new Date(product.updated_at).toLocaleDateString()} />
         </Card>
 
         {/* Stock by Warehouse */}
@@ -239,10 +207,7 @@ export default function ProductDetailsScreen({ route, navigation }: Props) {
 
         {/* Batch / Expiry Tracking */}
         {product.is_batch_tracked && (
-          <Card style={{ marginBottom: spacing.base }}>
-            <Text style={{ color: colors.textPrimary, fontSize: fontSize.md, fontWeight: fontWeight.semibold, marginBottom: spacing.base }}>
-              Batch / Expiry Tracking
-            </Text>
+          <CollapsibleCard title="Batch / Expiry Tracking" count={batches.length} defaultOpen={batchAlert}>
 
             {batches.length === 0 ? (
               <View style={{ padding: spacing.lg, alignItems: 'center' }}>
@@ -310,31 +275,11 @@ export default function ProductDetailsScreen({ route, navigation }: Props) {
             <Text style={{ color: colors.textSecondary, fontSize: 10, marginTop: spacing.xs, fontStyle: 'italic' }}>
               Ordered by expiry date (FEFO — First Expiry, First Out)
             </Text>
-          </Card>
+          </CollapsibleCard>
         )}
 
-        {/* Product Details */}
-        <Card style={{ marginBottom: spacing.base }}>
-          <Text style={{ color: colors.textPrimary, fontSize: fontSize.md, fontWeight: fontWeight.semibold, marginBottom: spacing.sm }}>
-            Product Details
-          </Text>
-          <Row label="Category" value={product.category_name ?? '—'} />
-          <Row label="Brand" value={product.brand_name ?? '—'} />
-          <Row label="Unit" value={product.unit_symbol ?? String(product.unit)} />
-          <Row label="Barcode" value={product.barcode || '—'} />
-          <Row label="GTIN" value={gtin} />
-          <Row label="Cost Price" value={`₹${product.cost_price}`} />
-          <Row label="Selling Price" value={`₹${product.selling_price}`} />
-          <Row label="Tax Rate" value={`${product.tax_rate ?? '0'}%`} />
-          <Row label="Reorder Level" value={product.reorder_level} />
-          <Row label="Last Updated" value={new Date(product.updated_at).toLocaleDateString()} />
-        </Card>
-
         {/* Stock Movement History */}
-        <Card style={{ marginBottom: spacing.base }}>
-          <Text style={{ color: colors.textPrimary, fontSize: fontSize.md, fontWeight: fontWeight.semibold, marginBottom: spacing.base }}>
-            Stock History
-          </Text>
+        <CollapsibleCard title="Stock History" count={movements.length}>
 
           {movementsLoading ? (
             <View style={{ padding: spacing.lg, alignItems: 'center' }}>
@@ -419,8 +364,42 @@ export default function ProductDetailsScreen({ route, navigation }: Props) {
               </Text>
             </View>
           )}
-        </Card>
+        </CollapsibleCard>
       </ScrollView>
+
+      {/* Fixed action bar (role-gated): Edit · Adjust stock · ⋯ (Delete lives in the menu) */}
+      {(canEditProducts || canAdjustStock || canDeleteProducts) && (
+        <View style={{ flexDirection: 'row', gap: spacing.sm, padding: spacing.base, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border }}>
+          {canEditProducts && (
+            <TouchableOpacity
+              onPress={() => navigation.navigate('ProductEdit', { productId: product.id })}
+              style={{ flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.primary, borderRadius: borderRadius.md, paddingVertical: spacing.md }}
+            >
+              <Text style={{ color: colors.textInverse, fontSize: fontSize.base, fontWeight: fontWeight.semibold }}>Edit</Text>
+            </TouchableOpacity>
+          )}
+          {canAdjustStock && (
+            <TouchableOpacity
+              onPress={() => adjust.open()}
+              style={{ flex: 1.3, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, borderWidth: 1.5, borderColor: colors.primary, borderRadius: borderRadius.md, paddingVertical: spacing.md }}
+            >
+              <Text style={{ color: colors.primary, fontSize: fontSize.base, fontWeight: fontWeight.semibold }}>Adjust stock</Text>
+            </TouchableOpacity>
+          )}
+          {canDeleteProducts && (
+            <TouchableOpacity
+              onPress={() => Alert.alert('More actions', undefined, [
+                { text: 'Delete product', style: 'destructive', onPress: () => handleDelete() },
+                { text: 'Cancel', style: 'cancel' },
+              ])}
+              accessibilityLabel="More actions"
+              style={{ width: 56, alignItems: 'center', justifyContent: 'center', backgroundColor: colors.surface, borderWidth: 1.5, borderColor: colors.primary, borderRadius: borderRadius.md, paddingVertical: spacing.md }}
+            >
+              <Text style={{ color: colors.primary, fontSize: fontSize.md, fontWeight: fontWeight.bold }}>⋯</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
 
       {/* Zoomable viewer for the small photo next to the name */}
       <ScanImageViewer images={images.map((i) => i.image_url).filter(Boolean)} startIndex={0} visible={heroViewerOpen} onClose={() => setHeroViewerOpen(false)} />

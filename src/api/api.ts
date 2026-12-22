@@ -189,7 +189,7 @@ export const ProductApi = {
     });
   },
   extractDocument: async (file: { uri: string; name: string; type: string }): Promise<InvoiceExtractResult> => {
-    // fetch is used because axios breaks with RN file URIs
+
     const form = new FormData();
     form.append('file', file as any);
     const token = await tokenStorage.getAccessToken();
@@ -678,8 +678,6 @@ export const ScanningApi = {
   },
 
   // GET /api/v1/scanning/:id/ — poll for the scan result.
-  // Status jumps straight from "pending" to a final value (no "processing" step) —
-  // callers must apply their own timeout (backend has no SLA on worker completion).
   getScan: async (id: number): Promise<ScanRequest> => {
     const { data } = await imsClient.get<IMSResponse<ScanRequest>>(`/api/v1/scanning/${id}/`);
     return data.data;
@@ -697,22 +695,17 @@ export const ScanningApi = {
     return data.data ?? [];
   },
 
-   // Review item id for a scan. Uses scan.review_id when the poll response carries it; until the
-  // backend ships that field, falls back to finding the scan in GET /review/ (ReviewItem is 1:1 with ScanRequest).
   findReviewIdForScan: async (scan: Pick<ScanRequest, 'id' | 'review_id'>): Promise<number | null> => {
     if (scan.review_id) return scan.review_id;
     const queue = await ScanningApi.listReviewQueue();
     return queue.find((r) => r.scan_request?.id === scan.id)?.id ?? null;
   },
 
-    // POST /api/v1/scanning/review/:id/resolve/ — send exactly ONE of: confirm | product_id | corrected_identifier
   resolveReview: async (id: number, payload: ResolveReviewPayload): Promise<ReviewQueueItem> => {
     const { data } = await imsClient.post<IMSResponse<ReviewQueueItem>>(`/api/v1/scanning/review/${id}/resolve/`, payload);
     return data.data;
   },
 
-  // POST /api/v1/scanning/:id/onboard/ — after the product is created, send the final 17 labels + product_id
-  // (stores the real image + ground-truth labels for the training dataset).
   onboardScan: async (scanId: number, payload: ScanOnboardPayload): Promise<{ scan_id: number }> => {
     const { data } = await imsClient.post<IMSResponse<{ scan_id: number }>>(`/api/v1/scanning/${scanId}/onboard/`, payload);
     return data.data;
