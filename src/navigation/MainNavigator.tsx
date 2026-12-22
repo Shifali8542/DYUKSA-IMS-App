@@ -13,7 +13,7 @@ import OrdersScreen from '../screens/Orders/Orders';
 import NotificationsScreen from '../screens/Notifications/Notifications';
 import MoreScreen from '../screens/Settings/More';
 import ProductDetailsScreen from '../screens/ProductDetails/ProductDetails';
-import ProductFormScreen from '../screens/ProductForm/ProductForm';
+import ProductEditScreen from '../screens/ProductEdit/ProductEdit';
 import OrderDetailScreen from '../screens/OrderDetail/OrderDetail';
 import OrderFormScreen from '../screens/OrderForm/OrderForm';
 import WarehousesScreen from '../screens/Warehouses/Warehouses';
@@ -274,10 +274,10 @@ function MainStack({ onLogout }: Props) {
         {() => <TabNavigator onLogout={onLogout} />}
       </Stack.Screen>
       <Stack.Screen name="ProductDetails" options={{ headerShown: true, title: 'Product Details' }}>
-        {(props: any) => <ProductDetailsScreen {...props} />}
+             {(props: any) => <ProductDetailsScreen {...props} />}
       </Stack.Screen>
-      <Stack.Screen name="ProductForm" options={{ headerShown: true, title: 'Add Product' }}>
-        {(props: any) => <ProductFormScreen {...props} />}
+      <Stack.Screen name="ProductEdit" options={{ headerShown: false }}>
+        {(props: any) => <ProductEditScreen {...props} />}
       </Stack.Screen>
       <Stack.Screen name="OrderDetail" options={{ headerShown: true, title: 'Order Detail' }}>
         {(props: any) => <OrderDetailScreen {...props} />}
@@ -304,9 +304,9 @@ function MainStack({ onLogout }: Props) {
         {(props: any) => <InvoiceImportScreen {...props} />}
       </Stack.Screen>
       <Stack.Screen name="Scanner" options={{ headerShown: true, title: 'Barcode Scanner' }}>
-        {(props: any) => <ScannerScreen {...props} />}
+               {(props: any) => <ScannerScreen {...props} />}
       </Stack.Screen>
-      <Stack.Screen name="ScanProductForm" options={{ headerShown: true, title: 'New Product' }}>
+      <Stack.Screen name="ScanProductForm" options={{ headerShown: false }}>
         {(props: any) => <ScanProductFormScreen {...props} />}
       </Stack.Screen>
       <Stack.Screen name="ScanReview" component={ScanReviewScreen} options={{ headerShown: true, title: 'Scan Review' }} />

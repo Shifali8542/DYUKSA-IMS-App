@@ -1,44 +1,81 @@
-import React from 'react';
+import React, { useMemo } from 'react';
+import { View } from 'react-native';
 import { useTheme } from '../../../theme/ThemeContext';
-import Card from '../../../components/Card/Card';
 import Input from '../../../components/Input/Input';
-import { SCAN_BATCH_FIELD_KEYS, SCAN_BATCH_REQUIRED_KEYS, SCAN_LABEL_FIELDS } from '../../../constants';
-import { normalizeDateField, type ScanLabelErrors, type ScanLabelForm, type ScanLabelKey } from '../../../utils/scanOnboarding';
+import { SCAN_LABEL_FIELDS, SCAN_LABEL_SECTIONS } from '../../../constants';
+import {
+  isFieldRequired, isFieldVisible, normalizeDateField,
+  type ScanLabelErrors, type ScanLabelForm, type ScanLabelKey,
+} from '../../../utils/scanOnboarding';
+import FormSection from './FormSection';
+import ScanBatchToggle from './ScanBatchToggle';
+
 interface Props {
   form: ScanLabelForm;
   errors: ScanLabelErrors;
   reviewFields: string[];
   isBatchTracked: boolean;
+  /** Overrides which fields show the * (and count as required). Default: the scan rules (SCAN_LABEL_FIELDS). */
+  requiredKeys?: readonly string[];
+  onToggleBatchTracked: (v: boolean) => void;
   onChange: <K extends ScanLabelKey>(key: K, value: ScanLabelForm[K]) => void;
 }
 
-/** Renders the 17 label fields from SCAN_LABEL_FIELDS (text / number / date inputs). */
-export default function ScanLabelFields({ form, errors, reviewFields, isBatchTracked, onChange }: Props) {
-  const { colors, spacing } = useTheme();
+/** Renders the 17 label fields grouped into sections (layout comes from SCAN_LABEL_SECTIONS). */
+export default function ScanLabelFields({ form, errors, reviewFields, isBatchTracked, requiredKeys, onToggleBatchTracked, onChange }: Props) {
+  const { spacing } = useTheme();
+  const isReq = (key: string) => (requiredKeys ? requiredKeys.includes(key) && isFieldVisible(key, isBatchTracked) : isFieldRequired(key, isBatchTracked));
+  const defs = useMemo(() => new Map(SCAN_LABEL_FIELDS.map((f) => [f.key, f])), []);
+
+  const renderField = (key: string) => {
+    const def = defs.get(key);
+    if (!def || !isFieldVisible(key, isBatchTracked)) return null;
+    const k = key as ScanLabelKey;
+    return (
+      <View key={key} style={{ flex: 1 }}>
+        <Input
+          label={`${def.label}${isReq(key) ? ' *' : ''}`}
+          value={form[k] as string}
+          onChangeText={(v) => onChange(k, v as never)}
+          onBlur={def.kind === 'date' ? () => onChange(k, normalizeDateField(k as 'manufacturing_date' | 'expiry_date', form[k] as string) as never) : undefined}
+          placeholder={def.placeholder}
+          keyboardType={def.kind === 'number' ? 'decimal-pad' : 'default'}
+          autoCapitalize={def.kind === 'text' ? 'sentences' : 'none'}
+          error={errors[k]}
+        />
+      </View>
+    );
+  };
 
   return (
-    <Card style={{ marginBottom: spacing.base }}>
-      {SCAN_LABEL_FIELDS.map(({ key, label, kind, required, placeholder }) => {
-        const k = key as ScanLabelKey;
-        const highlighted = reviewFields.includes(key);
-        if (!isBatchTracked && SCAN_BATCH_FIELD_KEYS.includes(key)) return null;   // dates + batch hidden when not perishable
-        const isRequired = required || (isBatchTracked && SCAN_BATCH_REQUIRED_KEYS.includes(key));
+    <>
+      {SCAN_LABEL_SECTIONS.map((section) => {
+        const keys = section.rows.flat().filter((k) => isFieldVisible(k, isBatchTracked));
+        const required = keys.filter(isReq);
+        const status = required.length
+          ? { total: required.length, done: required.filter((k) => String(form[k as ScanLabelKey] ?? '').trim() !== '').length }
+          : null;
+        const hasValue = keys.some((k) => String(form[k as ScanLabelKey] ?? '').trim() !== '' || reviewFields.includes(k) || errors[k as ScanLabelKey]);
 
         return (
-          <Input
-            key={key}
-            label={`${label}${isRequired ? ' *' : ''}`}
-            value={form[k] as string}
-            onChangeText={(v) => onChange(k, v as never)}
-            onBlur={kind === 'date' ? () => onChange(k, normalizeDateField(k as 'manufacturing_date' | 'expiry_date', form[k] as string) as never) : undefined}
-            placeholder={placeholder}
-            keyboardType={kind === 'number' ? 'decimal-pad' : 'default'}
-            autoCapitalize={kind === 'text' ? 'sentences' : 'none'}
-            error={errors[k]}
-            style={highlighted ? { backgroundColor: colors.warningLight } : undefined}
-          />
+          <FormSection
+            key={section.id}
+            title={section.title} icon={section.icon} status={status}
+            collapsible={section.collapsible} defaultOpen={!section.collapsible || hasValue}
+          >
+            {section.batch && <ScanBatchToggle value={isBatchTracked} onChange={onToggleBatchTracked} />}
+            {section.rows.map((row) => {
+              const fields = row.map(renderField).filter(Boolean);
+              if (fields.length === 0) return null;
+              return (
+                <View key={row.join('-')} style={{ flexDirection: 'row', gap: spacing.md }}>
+                  {fields}
+                </View>
+              );
+            })}
+          </FormSection>
         );
       })}
-    </Card>
+    </>
   );
 }

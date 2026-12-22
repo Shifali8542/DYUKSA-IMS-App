@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert } from 'react-native';
 import { ProductApi, BrandApi, ScanningApi } from '../../../api/api';
 import { parseBackendError } from '../../../utils/parseError';
+import { uploadProductImages } from '../../../utils/productImages';
 import {
   buildOnboardLabels, buildProductPayload, defaultBatchTracked, describeOnboardError, draftToLabelForm,
-  extractProductId, missingOnboardLabels, validateLabelForm,
+  extractProductId, missingOnboardLabels, requiredProgress, validateLabelForm,
   type ScanLabelErrors, type ScanLabelForm, type ScanLabelKey,
 } from '../../../utils/scanOnboarding';
 import { SCAN_LABEL_FIELDS } from '../../../constants';
@@ -12,10 +13,10 @@ import type { Brand, ScanFormDraft } from '../../../types';
 
 const LABEL_KEYS = new Set<string>(SCAN_LABEL_FIELDS.map((f) => f.key));
 
-
 export function useScanProductForm(scanDraft: ScanFormDraft) {
-  const { draft, scanId, reviewId } = scanDraft;
+  const { draft, scanId, reviewId, images = [] } = scanDraft;
   const [form, setForm] = useState<ScanLabelForm>(() => draftToLabelForm(draft));
+  // "Track expiry & batch (perishable)?" — starts ON when the scan read an expiry date; the user can flip it
   const [isBatchTracked, setIsBatchTracked] = useState<boolean>(() => defaultBatchTracked(draft));
   const [errors, setErrors] = useState<ScanLabelErrors>({});
   const [brands, setBrands] = useState<Brand[]>([]);
@@ -24,6 +25,8 @@ export function useScanProductForm(scanDraft: ScanFormDraft) {
   const [saved, setSaved] = useState(false);
   // Set when the product saved but the dataset call failed — shown in the success alert.
   const [onboardError, setOnboardError] = useState<string | null>(null);
+  // Set when the scan photo(s) could not be attached to the product — shown in the success alert.
+  const [photoWarning, setPhotoWarning] = useState<string | null>(null);
 
   // Fields the OCR is least sure about → highlighted (needs_review keys match the label keys)
   const reviewFields = useMemo(
@@ -45,6 +48,8 @@ export function useScanProductForm(scanDraft: ScanFormDraft) {
     setErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev));
   }, []);
 
+  const progress = useMemo(() => requiredProgress(form, isBatchTracked), [form, isBatchTracked]);
+
   // Flipping the toggle clears errors of the fields it shows/hides
   const toggleBatchTracked = useCallback((v: boolean) => {
     setIsBatchTracked(v);
@@ -62,6 +67,13 @@ export function useScanProductForm(scanDraft: ScanFormDraft) {
     setSaving(true);
     try {
       const product = await ProductApi.createProduct(buildProductPayload(form, brands));
+
+      // Attach the scan photo(s) to the product so they show on Product Details (best effort)
+      const newId = extractProductId(product) ?? product.id;
+      if (images.length > 0 && newId) {
+        const failed = await uploadProductImages(newId, images, true);
+        if (failed > 0) setPhotoWarning(`${failed} of ${images.length} photo(s) could not be attached to the product.`);
+      }
 
       // Opened from an on-device barcode scan: there is no backend scan to link or onboard.
       if (scanId != null) {
@@ -97,5 +109,5 @@ export function useScanProductForm(scanDraft: ScanFormDraft) {
     }
   }
 
-  return { form, setField, isBatchTracked, toggleBatchTracked, errors, reviewFields, loading, saving, saved, onboardError, handleSave };
+  return { form, images, progress, setField, isBatchTracked, toggleBatchTracked, errors, reviewFields, loading, saving, saved, onboardError, photoWarning, handleSave };
 }

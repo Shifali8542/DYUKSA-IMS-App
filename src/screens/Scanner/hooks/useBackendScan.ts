@@ -28,8 +28,10 @@ export type BackendScanState =
 
 export function useBackendScan() {
   const [state, setState] = useState<BackendScanState>({ phase: 'idle' });
-  const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const runRef = useRef(0);
+  // Photos of the latest scan — kept after reset() so the add-product form can show them as a preview
+  const lastPhotosRef = useRef<string[]>([]);
   const [resolving, setResolving] = useState(false);
 
   const stopPolling = useCallback(() => {
@@ -60,8 +62,9 @@ export function useBackendScan() {
     return photo.uri;
   }, []);
 
-  /** Upload one or more photos of the same product, then poll until the backend has merged them. */
+   /** Upload one or more photos of the same product, then poll until the backend has merged them. */
   const submitPhotos = useCallback(async (uris: string[]) => {
+    lastPhotosRef.current = uris;
     try {
       setState({ phase: 'uploading' });
       const stamp = Date.now();
@@ -203,10 +206,12 @@ export function useBackendScan() {
     } finally {
       setResolving(false);
     }
-  }, []);
+   }, []);
+
+  const getLastPhotos = useCallback(() => lastPhotosRef.current, []);
 
   return {
-    state, scanPhoto, reset, confirmMatch, resolving,
+    state, getLastPhotos, scanPhoto, reset, confirmMatch, resolving,
     startCollecting, takePhoto, pickFromGallery, removeLastPhoto, submitPhotos,
   };
 }

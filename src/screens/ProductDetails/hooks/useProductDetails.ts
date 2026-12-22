@@ -11,10 +11,10 @@ export function useProductDetails(productId: number) {
   const [batches, setBatches] = useState<any[]>([]);
   const [movementsLoading, setMovementsLoading] = useState(false);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+    const [error, setError] = useState<string | null>(null);
 
-  const fetchProduct = useCallback(async () => {
-    setLoading(true);
+  const fetchProduct = useCallback(async (silent = false) => {
+    if (!silent) setLoading(true);
     setError(null);
     try {
       const p = await ProductApi.getProduct(productId);
@@ -59,7 +59,11 @@ export function useProductDetails(productId: number) {
     }
   }, [productId]);
 
-  useEffect(() => { fetchProduct(); }, [fetchProduct]);
+    useEffect(() => { fetchProduct(); }, [fetchProduct]);
 
-  return { product, stockLevels, images, movements, movementsLoading, batches, loading, error, refresh: fetchProduct };
+  const refresh = useCallback(() => fetchProduct(), [fetchProduct]);
+  /** Reload without the full-screen loader (e.g. when coming back from the edit screen). */
+  const refreshSilently = useCallback(() => fetchProduct(true), [fetchProduct]);
+
+  return { product, stockLevels, images, movements, movementsLoading, batches, loading, error, refresh, refreshSilently };
 }

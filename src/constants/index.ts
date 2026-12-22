@@ -144,6 +144,20 @@ export const SCAN_LABEL_FIELDS: readonly ScanLabelFieldDef[] = [
   { key: 'variant', label: 'Variant', kind: 'text', required: false },
 ] as const;
 
+// ── Scan form layout: the 17 fields grouped into sections. Each inner array is one row (2 keys = side by side).
+export interface ScanLabelSectionDef {
+  id: string; title: string; icon: string;
+  rows: readonly (readonly string[])[];
+  batch?: boolean;         // holds the perishable toggle; its rows show only when the toggle is ON
+  collapsible?: boolean;   // starts collapsed unless a field in it already has a value
+}
+export const SCAN_LABEL_SECTIONS: readonly ScanLabelSectionDef[] = [
+  { id: 'basic', title: 'Product details',      icon: '📦', rows: [['product_name'], ['category', 'brand'], ['net_quantity', 'unit']] },
+  { id: 'batch', title: 'Expiry & batch',       icon: '⏳', rows: [['manufacturing_date', 'expiry_date'], ['batch']], batch: true },
+  { id: 'price', title: 'Price & packaging',    icon: '🏷️', rows: [['mrp', 'currency'], ['pack_size', 'variant']] },
+  { id: 'codes', title: 'Codes & manufacturer', icon: '🔖', rows: [['gtin'], ['barcode_raw'], ['sku', 'internal_code'], ['manufacturer']], collapsible: true },
+] as const;
+
 // ── Fields that only apply to perishable / batch-tracked products (hidden when the toggle is OFF).
 // manufacturing_date and expiry_date are required only while the toggle is ON; batch is always optional.
 export const SCAN_BATCH_FIELD_KEYS: readonly string[] = ['manufacturing_date', 'expiry_date', 'batch'];

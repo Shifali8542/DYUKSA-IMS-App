@@ -137,8 +137,9 @@ export interface ScanOnboardPayload {
 // Route param for ProductForm when it is opened from a scan
 export interface ScanProductDraft {
   scanId: number;
-  reviewId: number | null;
+    reviewId: number | null;
   draft: ScanOnboardingDraft;
+  images?: string[];   // local photo URIs of this scan — shown as a preview while the form is filled
 }
 
 // Route param for ScanProductForm. scanId is null when the form is opened from an on-device barcode
@@ -147,6 +148,7 @@ export interface ScanFormDraft {
   scanId: number | null;
   reviewId: number | null;
   draft: ScanOnboardingDraft;
+  images?: string[];
 }
 
 export interface ScanRequest {
@@ -638,8 +640,6 @@ export type MainTabParamList = {
   More: undefined;
 };
 
-// Route params used when Home cards open a pre-filtered screen.
-// `ts` changes on every tap, so the target screen re-applies the filter.
 export interface DispatchesParams { status?: DispatchStatus; today?: boolean; ts?: number }
 export interface OrdersTabParams { tab?: 'sales' | 'purchase'; status?: string; ts?: number }
 export interface InventoryTabParams { lowStock?: boolean; ts?: number }
@@ -647,7 +647,7 @@ export interface InventoryTabParams { lowStock?: boolean; ts?: number }
 export type MainStackParamList = {
   MainTabs: undefined;
   ProductDetails: { productId: number };
-  ProductForm: { productId?: number; barcode?: string };
+  ProductEdit: { productId: number };
   ScanProductForm: { scanDraft: ScanFormDraft };
   OrderDetail: { orderId: number };
   OrderForm: undefined;

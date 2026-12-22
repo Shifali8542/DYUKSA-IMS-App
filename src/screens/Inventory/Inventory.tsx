@@ -323,10 +323,10 @@ export default function InventoryScreen() {
         }
         ListFooterComponent={hasMore ? <Loader /> : null}
       />
-      {/* FAB — Add Product (role-gated) */}
+      {/* FAB — Add Product: opens the scanner (scan → pre-filled add-product form) (role-gated) */}
       {canCreateProducts && !selecting && (
         <TouchableOpacity
-          onPress={() => nav.navigate('ProductForm', {})}
+          onPress={() => nav.navigate('Scanner')}
           style={{
             position: 'absolute', bottom: 24, right: spacing.base,
             width: 56, height: 56, borderRadius: 28,

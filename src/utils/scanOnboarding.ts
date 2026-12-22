@@ -140,5 +140,23 @@ export function describeOnboardError(err: any): string {
   const msg = d?.error?.message ?? d?.message;
   const detail = d?.error?.detail ?? d?.detail;
   const detailText = detail ? (typeof detail === 'string' ? detail : JSON.stringify(detail)) : '';
-  return [status, code, [msg, detailText].filter(Boolean).join(' — ')].filter(Boolean).join(' ').replace(/^(\d+ [A-Z_]+) /, '$1: ');
+    return [status, code, [msg, detailText].filter(Boolean).join(' — ')].filter(Boolean).join(' ').replace(/^(\d+ [A-Z_]+) /, '$1: ');
+}
+
+/** A date/batch field is visible only when the product is batch-tracked; every other field is always visible. */
+export function isFieldVisible(key: string, batchTracked: boolean): boolean {
+  return batchTracked || !SCAN_BATCH_FIELD_KEYS.includes(key);
+}
+
+/** Whether the field must be filled right now (same rule as validateLabelForm). */
+export function isFieldRequired(key: string, batchTracked: boolean): boolean {
+  if (!isFieldVisible(key, batchTracked)) return false;
+  const def = SCAN_LABEL_FIELDS.find((f) => f.key === key);
+  return !!def?.required || (batchTracked && SCAN_BATCH_REQUIRED_KEYS.includes(key));
+}
+
+/** How many of the currently required fields are filled — drives the progress bar. */
+export function requiredProgress(f: ScanLabelForm, batchTracked: boolean): { done: number; total: number } {
+  const keys = SCAN_LABEL_FIELDS.map((d) => d.key).filter((k) => isFieldRequired(k, batchTracked));
+  return { total: keys.length, done: keys.filter((k) => str(f[k as ScanLabelKey]) !== '').length };
 }

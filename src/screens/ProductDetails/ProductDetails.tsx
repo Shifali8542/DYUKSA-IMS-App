@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, Alert, Image } from 'react-native';
 import { styles } from './ProductDetails.styles';
 import {
@@ -12,6 +12,7 @@ import { ProductApi, imsClient } from '../../api/api';
 import { tokenStorage } from '../../utils/tokenStorage';
 import { useStockAdjust } from './hooks/useStockAdjust';
 import StockAdjustModal from './components/StockAdjustModal';
+import ProductImageGallery from './components/ProductImageGallery';
 import Loader from '../../components/Loader/Loader';
 import ErrorState from '../../components/ErrorState/ErrorState';
 import Badge from '../../components/Badge/Badge';
@@ -33,7 +34,7 @@ export default function ProductDetailsScreen({ route, navigation }: Props) {
   const { productId } = route.params;
   const { canEditProducts, canDeleteProducts, canAdjustStock } = usePermissions();
   const { colors, spacing, fontSize, fontWeight, borderRadius } = useTheme();
-  const { product, stockLevels, images, movements, movementsLoading, batches, loading, error, refresh } = useProductDetails(productId);
+  const { product, stockLevels, images, movements, movementsLoading, batches, loading, error, refresh, refreshSilently } = useProductDetails(productId);
   const adjust = useStockAdjust(productId);
   const [, setDeleting] = useState(false);
 
@@ -71,6 +72,13 @@ export default function ProductDetailsScreen({ route, navigation }: Props) {
     );
   }
 
+  // Refresh when coming back to this screen (e.g. after saving the edit screen) — skip the first focus (already loading)
+  const firstFocus = useRef(true);
+  useEffect(() => navigation.addListener('focus', () => {
+    if (firstFocus.current) { firstFocus.current = false; return; }
+    refreshSilently();
+  }), [navigation, refreshSilently]);
+
   // Refresh product data after stock adjustment
   useEffect(() => {
     if (adjust.lastResult) refresh();
@@ -95,12 +103,15 @@ export default function ProductDetailsScreen({ route, navigation }: Props) {
     <SafeAreaView style={[styles.safe, { backgroundColor: colors.background }]}>
       <ScrollView contentContainerStyle={{ padding: spacing.base }}>
 
+        {/* Product photos (big picture + thumbnails, tap to zoom) */}
+        <ProductImageGallery urls={images.map((i) => i.image_url).filter(Boolean)} />
+
         {/* Action Buttons (role-gated) */}
         {(canEditProducts || canAdjustStock || canDeleteProducts) && (
           <View style={{ flexDirection: 'row', gap: spacing.sm, marginBottom: spacing.base }}>
             {canEditProducts && (
               <TouchableOpacity
-                onPress={() => navigation.navigate('ProductForm', { productId: product.id })}
+                onPress={() => navigation.navigate('ProductEdit', { productId: product.id })}
                 style={{
                   flex: 1, alignItems: 'center', justifyContent: 'center',
                   backgroundColor: colors.primary, borderRadius: borderRadius.md,

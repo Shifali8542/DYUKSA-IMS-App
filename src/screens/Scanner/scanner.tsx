@@ -223,9 +223,9 @@ export default function ScannerScreen({ navigation }: Props) {
             if (await backendScan.confirmMatch(state.scan)) {
               reset();
               navigation.navigate('ProductDetails', { productId: state.product.id });
-            }
+                       }
           }}
-          onReject={() => { const scanDraft = toScanProductDraft(state.scan); reset(); navigation.navigate('ScanProductForm', { scanDraft }); }}
+          onReject={() => { const scanDraft = { ...toScanProductDraft(state.scan), images: backendScan.getLastPhotos() }; reset(); navigation.navigate('ScanProductForm', { scanDraft }); }}
           onScanAgain={reset}
         />
       );
@@ -234,9 +234,9 @@ export default function ScannerScreen({ navigation }: Props) {
     if (state.phase === 'new_product') {
       return (
         <NewProductCard
-          draft={state.draft}
+                  draft={state.draft}
           canCreate={canCreateProducts}
-          onCreate={() => { const scanDraft = toScanProductDraft(state.scan); reset(); navigation.navigate('ScanProductForm', { scanDraft }); }}
+          onCreate={() => { const scanDraft = { ...toScanProductDraft(state.scan), images: backendScan.getLastPhotos() }; reset(); navigation.navigate('ScanProductForm', { scanDraft }); }}
           onScanAgain={reset}
         />
       );

@@ -9,7 +9,9 @@ import Button from '../../components/Button/Button';
 import Loader from '../../components/Loader/Loader';
 import ScanDraftNotice from './components/ScanDraftNotice';
 import ScanLabelFields from './components/ScanLabelFields';
-import ScanBatchToggle from './components/ScanBatchToggle';
+import ScanImagePreview from './components/ScanImagePreview';
+import ScanFormProgress from './components/ScanFormProgress';
+import ScanFormHeader from './components/ScanFormHeader';
 import type { MainStackParamList } from '../../types';
 
 type Props = NativeStackScreenProps<MainStackParamList, 'ScanProductForm'>;
@@ -17,46 +19,57 @@ type Props = NativeStackScreenProps<MainStackParamList, 'ScanProductForm'>;
 /** Add-product form for a scanned product: exactly the 17 label fields, pre-filled from the scan's onboarding_draft. */
 export default function ScanProductFormScreen({ route, navigation }: Props) {
   const { scanDraft } = route.params;
-  const { colors, spacing } = useTheme();
-  const {
-    form, setField, isBatchTracked, toggleBatchTracked, errors, reviewFields,
-    loading, saving, saved, onboardError, handleSave,
+    const { colors, spacing } = useTheme();
+    const {
+    form, images, progress, setField, isBatchTracked, toggleBatchTracked, errors, reviewFields,
+    loading, saving, saved, onboardError, photoWarning, handleSave,
   } = useScanProductForm(scanDraft);
 
   useEffect(() => {
     if (saved) {
       const note = onboardError
-        ? `\n\nNote: the label details could not be sent for training (${onboardError}). The product itself is saved.`
+               ? `\n\nNote: the label details could not be sent for training (${onboardError}). The product itself is saved.`
         : '';
-      Alert.alert('Success', `Product created.${note}`, [{ text: 'OK', onPress: () => navigation.goBack() }]);
+      const photoNote = photoWarning ? `\n\nNote: ${photoWarning}` : '';
+      Alert.alert('Success', `Product created.${note}${photoNote}`, [{ text: 'OK', onPress: () => navigation.goBack() }]);
     }
   }, [saved]);
 
-  if (loading) return <Loader fullScreen message="Loading…" />;
+  // Own compact header (the navigator's header is hidden for this screen — see MainNavigator)
+  const header = <ScanFormHeader title="New Product" onBack={() => navigation.goBack()} />;
+
+  if (loading) return <View style={{ flex: 1, backgroundColor: colors.background }}>{header}<Loader fullScreen message="Loading…" /></View>;
 
   return (
-    <SafeAreaView edges={['left', 'right', 'bottom']} style={{ flex: 1, backgroundColor: colors.background }}>
-      <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
-        <ScrollView
-          contentContainerStyle={{ padding: spacing.base, paddingBottom: spacing.xl }}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}
-        >
-          <ScanDraftNotice reviewFields={reviewFields} />
-          <ScanBatchToggle value={isBatchTracked} onChange={toggleBatchTracked} />
-          <ScanLabelFields
-            form={form}
-            errors={errors}
-            reviewFields={reviewFields}
-            isBatchTracked={isBatchTracked}
-            onChange={setField}
-          />
-        </ScrollView>
+    <View style={{ flex: 1, backgroundColor: colors.background }}>
+    {header}
+      <SafeAreaView edges={['left', 'right', 'bottom']} style={{ flex: 1, backgroundColor: colors.background }}>
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+          {/* Sticky: the scan photo + progress stay visible while the fields are filled */}
+          <ScanImagePreview images={images} />
+          <ScanFormProgress done={progress.done} total={progress.total} />
 
-        <View style={{ padding: spacing.base, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border }}>
-          <Button title="Save Product" onPress={handleSave} loading={saving} fullWidth />
-        </View>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+          <ScrollView
+            contentContainerStyle={{ padding: spacing.base, paddingBottom: spacing.xl }}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            <ScanDraftNotice reviewFields={reviewFields} />
+            <ScanLabelFields
+              form={form}
+              errors={errors}
+              reviewFields={reviewFields}
+              isBatchTracked={isBatchTracked}
+              onToggleBatchTracked={toggleBatchTracked}
+              onChange={setField}
+            />
+          </ScrollView>
+
+          <View style={{ padding: spacing.base, backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border }}>
+            <Button title="Save Product" onPress={handleSave} loading={saving} fullWidth />
+          </View>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </View>
   );
 }
