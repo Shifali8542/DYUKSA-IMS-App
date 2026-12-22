@@ -1,9 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Alert } from 'react-native';
-import * as ImagePicker from 'expo-image-picker';
 import { BrandApi, CategoryApi, ProductApi, ProductImageApi, UnitApi } from '../../../api/api';
 import { parseBackendError } from '../../../utils/parseError';
-import { uploadProductImages } from '../../../utils/productImages';
 import { editProgress, findIdByText, productToLabelForm, validateEditForm } from '../../../utils/productEdit';
 import type { ScanLabelErrors, ScanLabelForm, ScanLabelKey } from '../../../utils/scanOnboarding';
 import type { Brand, Category, Product, ProductCreatePayload, Unit } from '../../../types';
@@ -17,12 +15,10 @@ export function useProductEditForm(productId: number) {
   const [categories, setCategories] = useState<Category[]>([]);
   const [brands, setBrands] = useState<Brand[]>([]);
   const [units, setUnits] = useState<Unit[]>([]);
-  const [savedImages, setSavedImages] = useState<string[]>([]);   // already on the server
-  const [newImages, setNewImages] = useState<string[]>([]);       // picked on this device, uploaded on save
+  const [images, setImages] = useState<string[]>([]);   // product photos (view only)
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [photoWarning, setPhotoWarning] = useState<string | null>(null);
 
   useEffect(() => {
     (async () => {
@@ -33,7 +29,7 @@ export function useProductEditForm(productId: number) {
         ]);
         const c = Array.isArray(cats) ? cats : []; const b = Array.isArray(brs) ? brs : []; const u = Array.isArray(uns) ? uns : [];
         setProduct(p); setCategories(c); setBrands(b); setUnits(u);
-        setSavedImages((Array.isArray(imgs) ? imgs : []).map((i) => i.image_url).filter(Boolean));
+        setImages((Array.isArray(imgs) ? imgs : []).map((i) => i.image_url).filter(Boolean));
         setForm(productToLabelForm(p, c, b, u));
         setIsBatchTracked(!!p.is_batch_tracked);
       } catch (e: any) {
@@ -55,25 +51,6 @@ export function useProductEditForm(productId: number) {
   }, []);
 
   const progress = useMemo(() => (form ? editProgress(form) : { done: 0, total: 0 }), [form]);
-
-  // ── Photos ──
-  async function takePhoto() {
-    const { status } = await ImagePicker.requestCameraPermissionsAsync();
-    if (status !== 'granted') { Alert.alert('Permission Required', 'Camera permission is needed to take photos.'); return; }
-    const r = await ImagePicker.launchCameraAsync({ quality: 0.7 });
-    if (!r.canceled && r.assets[0]) setNewImages((prev) => [...prev, r.assets[0].uri]);
-  }
-  async function pickFromGallery() {
-    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], allowsMultipleSelection: true, selectionLimit: 8, quality: 0.7 });
-    if (!r.canceled && r.assets.length > 0) setNewImages((prev) => [...prev, ...r.assets.map((a) => a.uri)]);
-  }
-  const addPhoto = useCallback(() => {
-    Alert.alert('Add photo', undefined, [
-      { text: 'Take photo', onPress: () => { takePhoto(); } },
-      { text: 'Choose from gallery', onPress: () => { pickFromGallery(); } },
-      { text: 'Cancel', style: 'cancel' },
-    ]);
-  }, []);
 
   // ── Save ──
   async function handleSave(): Promise<boolean> {
@@ -101,10 +78,6 @@ export function useProductEditForm(productId: number) {
       };
       await ProductApi.updateProduct(productId, payload);
 
-      if (newImages.length > 0) {
-        const failed = await uploadProductImages(productId, newImages, savedImages.length === 0);
-        if (failed > 0) setPhotoWarning(`${failed} of ${newImages.length} photo(s) could not be uploaded.`);
-      }
       setSaved(true);
       return true;
     } catch (err: any) {
@@ -117,7 +90,6 @@ export function useProductEditForm(productId: number) {
 
   return {
     product, form, setField, isBatchTracked, toggleBatchTracked, errors, progress,
-    loading, saving, saved, photoWarning, handleSave,
-    images: [...savedImages, ...newImages], addPhoto,
+    loading, saving, saved, handleSave, images,
   };
 }
