@@ -1,10 +1,9 @@
-import { SCAN_DRAFT_REVIEW_FIELD_MAP } from '../constants';
-import type { ScanFormDraft, ScanOnboardingDraft, ScanProductDraft, ScanRequest } from '../types';
+import type { ScanFormDraft, ScanProductDraft, ScanRequest } from '../types';
 
-/** Bundle a finished scan into the param ProductForm needs to pre-fill itself. */
+/** Bundle a finished scan into the param the scan form needs (scan id, review id, onboarding draft). */
 export function toScanProductDraft(scan: ScanRequest): ScanProductDraft {
   return {
-        scanId: scan.id,
+    scanId: scan.id,
     reviewId: scan.review_id ?? null,
     draft: scan.onboarding_draft ?? {},
   };
@@ -13,26 +12,6 @@ export function toScanProductDraft(scan: ScanRequest): ScanProductDraft {
 /** A barcode decoded on-device (no backend scan): open the scan form with only the barcode/GTIN pre-filled. */
 export function barcodeToScanFormDraft(barcode: string): ScanFormDraft {
   return { scanId: null, reviewId: null, draft: { gtin: barcode, barcode_raw: barcode } };
-}
-
-/** Plain-text draft fields → product form fields. FK fields (brand/category/unit) are matched separately. */
-export function draftToFormValues(draft: ScanOnboardingDraft) {
-  const values: { name?: string; barcode?: string; selling_price?: string; hsn_code?: string } = {};
-  if (draft.product_name) values.name = draft.product_name;
-  const code = draft.barcode_raw || draft.gtin;
-  if (code) values.barcode = code;
-  if (draft.mrp != null) values.selling_price = String(draft.mrp);
-  if (draft.custom?.hsn_code) values.hsn_code = String(draft.custom.hsn_code);
-  return values;
-}
-
-
-/** Form field keys the OCR is least sure about (to highlight in the form). */
-export function draftReviewFields(draft: ScanOnboardingDraft): string[] {
-  const mapped = (draft._meta?.needs_review ?? [])
-    .map((key) => SCAN_DRAFT_REVIEW_FIELD_MAP[key])
-    .filter((f): f is string => !!f);
-  return Array.from(new Set(mapped));
 }
 
 /** Lower-case, drop punctuation/spaces and a trailing plural "s" so "Canned Foods" ≈ "canned food". */
